@@ -35,8 +35,10 @@ folder.mkdir(parents=True, exist_ok=True)
 pulse = sys.argv[3] if len(sys.argv) > 3 else "20"
 token = env["MONITOR_TOKEN"]
 
-# password pemasangan: argumen ke-4, atau dibuat acak ("ngasal") kalau kosong
-password = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] else secrets.token_urlsafe(9)
+# password pemasangan: argumen ke-4. KALAU KOSONG -> tanpa prompt password
+# (langsung jalan), payload tetap terenkripsi dengan kunci bawaan paket.
+pakai_pw = len(sys.argv) > 4 and bool(sys.argv[4])
+password = sys.argv[4] if pakai_pw else secrets.token_urlsafe(9)
 
 ps1 = (ROOT / "tools" / "agent" / "agent_monitor.ps1").read_text(encoding="utf-8")
 ps1 = ps1.replace("__SERVER__", server).replace("__TOKEN__", token).replace("\r\n", "\n")
@@ -65,8 +67,14 @@ def enkripsi(obj: dict, pw: str) -> str:
     return base64.b64encode(json.dumps({"iv": list(iv), "ct": list(ct), "tag": list(tag)}).encode()).decode()
 
 
+# kunci bawaan (dipakai saat .bat dijalankan TANPA password): dari token,
+# tidak tertulis sebagai teks di file — hanya turunannya yang muncul sebagai
+# kunci enkripsi. Password (kalau diisi) menggantikan kunci bawaan.
+kunci_bawaan = base64.b64encode(hashlib.sha256(("bawaan|" + token).encode()).digest()).decode()
+kunci_enkripsi = password if pakai_pw else kunci_bawaan
+
 payload = {"ps1": ps1, "server": server, "token": token, "pulse": pulse}
-payload_b64 = enkripsi(payload, password)
+payload_b64 = enkripsi(payload, kunci_enkripsi)
 blok = "\n".join(payload_b64[i : i + 96] for i in range(0, len(payload_b64), 96))
 
 LOADER = r"""<# :
@@ -80,7 +88,7 @@ echo  ==============================================
 echo   AGENT MONITOR SIPEKA LAB - Pemasangan
 echo  ==============================================
 echo.
-set /p "PW=  Password pemasangan: "
+set /p "PW=  Password pemasangan (kosong = tanpa password): "
 set "SipekaPW=%PW%"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "iex ((Get-Content -LiteralPath $env:SELF) -join [Environment]::NewLine)"
 set "EC=%errorlevel%"
@@ -101,13 +109,17 @@ if not "%EC%"=="10" (
 rem EC=10 -> sukses: hapus diri lalu tutup tanpa jendela tertinggal
 (goto) 2>nul & del "%~f0"
 #>
-# Blok loader: dekripsi payload dengan password, lalu pasang.
+# Blok loader: dekripsi payload dengan password (atau kunci bawaan), lalu pasang.
 $ErrorActionPreference = 'Stop'
+$KunciBawaan = '__KUNCI_BAWAAN__'
 $DataDir  = Join-Path $env:ProgramData 'SiPeKa'
 $Ps1Dst   = Join-Path $DataDir 'agent_monitor.ps1'
 $NamaTask = 'SiPeKaAgentMonitor'
 
 function Buka-Paket([string]$b64, [string]$pw) {
+  # pw kosong = mode tanpa password: kunci diturunkan dari kunci bawaan paket
+  # (bite byte bawaan disuntik saat build ke variabel $KunciBawaan)
+  if (-not $pw) { $pw = $KunciBawaan }
   $k = [System.Security.Cryptography.Rfc2898DeriveBytes]::new(
     $pw, [Text.Encoding]::UTF8.GetBytes('sipeka-agent-v1'), 60000,
     [System.Security.Cryptography.HashAlgorithmName]::SHA256)
@@ -115,8 +127,9 @@ function Buka-Paket([string]$b64, [string]$pw) {
   $paket = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) | ConvertFrom-Json
   $iv = [byte[]]$paket.iv; $ct = [byte[]]$paket.ct; $tag = [byte[]]$paket.tag
   $mac = [System.Security.Cryptography.HMACSHA256]::new($macK)
-  $hit = ($tag | ForEach-Object { $_.ToString('x2') }) -join ''
-  if (-not ($mac.ComputeHash($iv + $ct) -join '' -eq $hit)) { exit 99 }
+  $hexDg = (($mac.ComputeHash($iv + $ct)) | ForEach-Object { $_.ToString('x2') }) -join ''
+  $hexTag = ($tag | ForEach-Object { $_.ToString('x2') }) -join ''
+  if (-not ($hexDg -eq $hexTag)) { exit 99 }
   $aes = [System.Security.Cryptography.Aes]::Create()
   $aes.Key = $aesK; $aes.IV = $iv; $aes.Mode = 'CBC'; $aes.Padding = 'PKCS7'
   $pt = $aes.CreateDecryptor().TransformFinalBlock($ct, 0, $ct.Length)
@@ -154,6 +167,13 @@ Start-Sleep -Seconds 4
 exit 10
 """
 
+# kalau TANPA password: prompt-nya dihapus + kunci bawaan disuntik ke loader
+if not pakai_pw:
+    LOADER = LOADER.replace('set /p "PW=  Password pemasangan (kosong = tanpa password): "', 'set "PW="')
+    LOADER = LOADER.replace("__KUNCI_BAWAAN__", kunci_bawaan)
+else:
+    LOADER = LOADER.replace("__KUNCI_BAWAAN__", "X-TIDAK-DIPAKAI-X")
+
 bat = LOADER + "\n#==PAYLOAD==#\n" + blok + "\n#==PAYLOAD==#\n"
 bat_crlf = b"".join((b + "\r\n").encode("utf-8") for b in bat.replace("\r\n", "\n").split("\n"))
 (folder / "AGENT_PASANG.bat").write_bytes(bat_crlf)
@@ -171,7 +191,7 @@ echo  ==============================================
 echo   COPOT AGENT MONITOR SIPEKA LAB
 echo  ==============================================
 echo.
-set /p "PW=  Password pemasangan: "
+__PROMPT_PW_RM__
 set "SipekaPW=%PW%"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "iex ((Get-Content -LiteralPath $env:SELF) -join [Environment]::NewLine)"
 set "EC=%errorlevel%"
@@ -184,12 +204,16 @@ if "%EC%"=="99" (
 )
 (goto) 2>nul & del "%~f0"
 #>
-# Blok remover: verifikasi password (sama dengan pasang), lalu copot semua.
+# Blok remover: verifikasi password (atau kunci bawaan), lalu copot semua.
 $ErrorActionPreference = 'Continue'
+$KunciBawaan = '__KUNCI_BAWAAN__'
 $DataDir  = Join-Path $env:ProgramData 'SiPeKa'
 $NamaTask = 'SiPeKaAgentMonitor'
 
 function Buka-Paket([string]$b64, [string]$pw) {
+  # pw kosong = mode tanpa password: kunci diturunkan dari kunci bawaan paket
+  # (bite byte bawaan disuntik saat build ke variabel $KunciBawaan)
+  if (-not $pw) { $pw = $KunciBawaan }
   $k = [System.Security.Cryptography.Rfc2898DeriveBytes]::new(
     $pw, [Text.Encoding]::UTF8.GetBytes('sipeka-agent-v1'), 60000,
     [System.Security.Cryptography.HashAlgorithmName]::SHA256)
@@ -197,8 +221,9 @@ function Buka-Paket([string]$b64, [string]$pw) {
   $paket = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) | ConvertFrom-Json
   $iv = [byte[]]$paket.iv; $ct = [byte[]]$paket.ct; $tag = [byte[]]$paket.tag
   $mac = [System.Security.Cryptography.HMACSHA256]::new($macK)
-  $hit = ($tag | ForEach-Object { $_.ToString('x2') }) -join ''
-  if (-not ($mac.ComputeHash($iv + $ct) -join '' -eq $hit)) { exit 99 }
+  $hexDg = (($mac.ComputeHash($iv + $ct)) | ForEach-Object { $_.ToString('x2') }) -join ''
+  $hexTag = ($tag | ForEach-Object { $_.ToString('x2') }) -join ''
+  if (-not ($hexDg -eq $hexTag)) { exit 99 }
   return $true
 }
 
@@ -232,6 +257,12 @@ exit 0
 """
 # remover butuh payload untuk verifikasi password (MAC-nya dipakai sebagai cek)
 remover_isi = REMOVER + "\n#==PAYLOAD==#\n" + blok + "\n#==PAYLOAD==#\n"
+if not pakai_pw:
+    remover_isi = remover_isi.replace('__PROMPT_PW_RM__', 'set "PW="')
+    remover_isi = remover_isi.replace("__KUNCI_BAWAAN__", kunci_bawaan)
+else:
+    remover_isi = remover_isi.replace('__PROMPT_PW_RM__', 'set /p "PW=  Password pemasangan: "')
+    remover_isi = remover_isi.replace("__KUNCI_BAWAAN__", "X-TIDAK-DIPAKAI-X")
 (folder / "AGENT_REMOVER.bat").write_bytes(b"".join((b + "\r\n").encode("utf-8") for b in remover_isi.replace("\r\n", "\n").split("\n")))
 
 # ---------- REMOVER DARURAT (tanpa password, langsung copot) ----------
@@ -242,7 +273,10 @@ DARURAT = REMOVER.replace('set /p "PW=  Password pemasangan: "', 'set "SipekaPW=
 (folder / "REMOVER_DARURAT.bat").write_bytes(b"".join((b + "\r\n").encode("utf-8") for b in DARURAT.replace("\r\n", "\n").split("\n")))
 
 print(f"OK -> {folder}")
-print(f"  AGENT_PASANG.bat / AGENT_TETAP.bat  (terenkripsi; wajib password)")
-print(f"  AGENT_REMOVER.bat (butuh password) + REMOVER_DARURAT.bat (tanpa password)")
+if pakai_pw:
+    print(f"  AGENT_PASANG.bat / AGENT_TETAP.bat  (terenkripsi; wajib password: {password})")
+    print(f"  AGENT_REMOVER.bat (butuh password) + REMOVER_DARURAT.bat (tanpa password)")
+else:
+    print(f"  AGENT_PASANG.bat / AGENT_TETAP.bat  (terenkripsi bawaan; TANPA password)")
+    print(f"  AGENT_REMOVER.bat (TANPA password) + REMOVER_DARURAT.bat")
 print(f"server: {server} | pulse: {pulse}s")
-print(f"PASSWORD PASANG: {password}")

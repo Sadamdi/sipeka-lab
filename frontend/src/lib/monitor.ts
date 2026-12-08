@@ -1,5 +1,7 @@
 /** Endpoint monitor: telemetri live per PC (khusus admin). */
-import { api } from './api'
+import { api, ApiError } from './api'
+
+const BASE = '/api'
 
 export interface PcRingkas {
   pc_id: string
@@ -48,4 +50,15 @@ export function hapusPc(adminToken: string, pcId: string) {
   return api<{ ok: boolean }>(`/monitor/pc/${encodeURIComponent(pcId)}?token=${encodeURIComponent(adminToken)}`, {
     method: 'DELETE',
   })
+}
+
+export async function loginDashboard(user: string, password: string): Promise<string> {
+  const res = await fetch(`${BASE}/monitor/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user, password }),
+  })
+  if (!res.ok) throw new ApiError(res.status, await res.text())
+  const d = (await res.json()) as { token: string }
+  return d.token
 }

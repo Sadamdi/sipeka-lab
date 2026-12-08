@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { daftarPc, hapusPc, statistik, type PcRingkas } from '../lib/monitor'
+import { daftarPc, hapusPc, loginDashboard, statistik, type PcRingkas } from '../lib/monitor'
 
 const ADMIN_KEY = 'monitor_admin_token'
 
@@ -90,6 +90,7 @@ export default function Monitor() {
   const [isiToken, setIsiToken] = useState('')
   const [cari, setCari] = useState('')
   const [saring, setSaring] = useState<'semua' | 'online' | 'offline'>('semua')
+  const [loginGagal, setLoginGagal] = useState(false)
 
   const siap = adminToken.length > 0
   const st = useQuery({ queryKey: ['monitor-stat', adminToken], queryFn: () => statistik(adminToken), enabled: siap, refetchInterval: 10000 })
@@ -99,22 +100,31 @@ export default function Monitor() {
     return (
       <section className="max-w-md">
         <h1 className="text-2xl font-bold">Monitor Lab — Login Admin</h1>
-        <p className="mt-2 text-sm text-slate-600">Masukkan ADMIN_TOKEN (sama dengan di backend/.env server tim).</p>
+        <p className="mt-2 text-sm text-slate-600">Masukkan username dan password dashboard admin.</p>
         <form
-          className="mt-4 flex gap-2"
-          onSubmit={(e) => {
+          className="mt-4 flex flex-col gap-2"
+          onSubmit={async (e) => {
             e.preventDefault()
-            localStorage.setItem(ADMIN_KEY, isiToken.trim())
-            setAdminToken(isiToken.trim())
+            try {
+              const token = await loginDashboard('admin', isiToken.trim())
+              localStorage.setItem(ADMIN_KEY, token)
+              setAdminToken(token)
+            } catch {
+              setLoginGagal(true)
+            }
           }}
         >
           <input
             value={isiToken}
-            onChange={(e) => setIsiToken(e.target.value)}
-            placeholder="ADMIN_TOKEN"
-            className="flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
+            onChange={(e) => {
+              setIsiToken(e.target.value)
+              setLoginGagal(false)
+            }}
+            placeholder="Password admin"
+            className="rounded-md border border-slate-300 px-3 py-2 text-sm"
             type="password"
           />
+          {loginGagal && <p className="text-xs text-red-600">Password salah.</p>}
           <button className="rounded-md bg-brand-700 px-4 py-2 text-sm font-medium text-white">Masuk</button>
         </form>
       </section>
