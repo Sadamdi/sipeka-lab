@@ -242,25 +242,44 @@ try { $p = Buka-Paket $b64 $env:SipekaPW } catch { exit 99 }
 Stop-ScheduledTask -TaskName $NamaTask -ErrorAction SilentlyContinue
 Unregister-ScheduledTask -TaskName $NamaTask -Confirm:$false -ErrorAction SilentlyContinue
 
-Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
-  Where-Object { $_.CommandLine -match 'agent_monitor\.ps1' } |
-  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-
-# purge data PC ini di server (pulse + riwayat hilang dari database) — satu percobaan
+# identitas mesin DIBACA SEBELUM apa pun dihapus (dibutuhkan utk purge server)
 $machineId = ''
 try { $machineId = (Get-Content (Join-Path $DataDir 'machine.id') -Raw).Trim() } catch {}
-if ($machineId) {
-  $purge = @{ token = $p.token; machine_id = $machineId } | ConvertTo-Json -Compress
-  try {
-    [void](Invoke-RestMethod -Uri "$($p.server)/api/monitor/purge" -Method Post -Body $purge `
-      -ContentType 'application/json' -TimeoutSec 10 -UserAgent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) SiPeKaAgent')
-    Write-Host '   - data PC ini di server dipurge total'
-  } catch { Write-Host '   - purge server gagal (PC akan hilang sendiri dalam 45 dtk)' }
+if (-not $machineId) {
+  # fallback lama: instalasi pertama menyimpan id di ProgramData
+  try { $machineId = (Get-Content (Join-Path (Join-Path $env:ProgramData 'SiPeKa') 'machine.id') -Raw).Trim() } catch {}
 }
 
+# bunuh proses agent — 3 putaran dgn jeda supaya tak ada yang lolos/restart
+for ($i = 0; $i -lt 3; $i++) {
+  Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+    Where-Object { $_.CommandLine -match 'agent_monitor\.ps1' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Milliseconds 800
+}
+
+# purge data PC ini di server (pulse + riwayat hilang dari database) — 2 percobaan
+if ($machineId) {
+  $purge = @{ token = $p.token; machine_id = $machineId } | ConvertTo-Json -Compress
+  $purgeOk = $false
+  foreach ($coba in 1..2) {
+    try {
+      [void](Invoke-RestMethod -Uri "$($p.server)/api/monitor/purge" -Method Post -Body $purge `
+        -ContentType 'application/json' -TimeoutSec 10 -UserAgent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) SiPeKaAgent')
+      $purgeOk = $true; break
+    } catch { Start-Sleep -Seconds 2 }
+  }
+  if ($purgeOk) { Write-Host '   - data PC ini di server dipurge total' }
+  else { Write-Host '   - purge server gagal (PC akan hilang sendiri dalam 45 dtk)' }
+} else {
+  Write-Host '   - identitas mesin tak ditemukan; PC hilang sendiri dalam 45 dtk'
+}
+
+# hapus SEMUA sisa program di PC ini (folder aktif + sisa instalasi lama di ProgramData)
 Remove-Item (Join-Path $DataDir 'agent_monitor.ps1') -Force -ErrorAction SilentlyContinue
 Remove-Item (Join-Path $DataDir 'machine.id')  -Force -ErrorAction SilentlyContinue
 try { Remove-Item $DataDir -Recurse -Force -ErrorAction Stop } catch {}
+try { Remove-Item (Join-Path $env:ProgramData 'SiPeKa') -Recurse -Force -ErrorAction Stop } catch {}
 
 Write-Host ''
 Write-Host '  Agent sudah dicopot total:' -ForegroundColor Green
