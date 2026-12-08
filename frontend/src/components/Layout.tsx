@@ -2,6 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 
 const MENU = [
   { to: '/', label: 'Beranda' },
+  { to: '/monitor', label: 'Monitor Lab' },
   { to: '/kriteria', label: 'Kriteria dan Skala' },
   { to: '/unit', label: 'Unit Komputer' },
   { to: '/penilaian', label: 'Input Penilaian' },

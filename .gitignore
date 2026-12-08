@@ -12,3 +12,4 @@ __pycache__/
 .vscode/
 .idea/
 backend/models_store/
+tools/cek_komputer/data_komputer.csv

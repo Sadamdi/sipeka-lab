@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     secret_key: str = "dev-only-ganti-di-produksi"
     access_token_expire_minutes: int = 480
     cors_origins: str = "http://localhost:5173"
+    ingest_token: str = ""
+    admin_token: str = ""
+    monitor_token: str = ""
 
     @property
     def cors_list(self) -> list[str]:
