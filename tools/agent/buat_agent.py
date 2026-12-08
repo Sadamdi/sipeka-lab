@@ -83,6 +83,19 @@ setlocal EnableDelayedExpansion
 title Pasang Agent Monitor SiPeKa Lab
 set "SELF=%~f0"
 color 1F
+rem ---- MINTA HAK ADMINISTRATOR (sekali klik UAC) ----
+rem Tanpa admin: sensor suhu/daya CPU tidak terbaca, boot trigger & sensor
+rem LibreHardwareMonitor tidak bisa dipakai. Data tetap terkirim walau ditolak.
+net session >nul 2>&1
+if not "%errorlevel%"=="0" (
+  echo.
+  echo  Meminta hak Administrator untuk data sensor yang lengkap...
+  echo  ^(Bila ditolak, agent tetap terpasang dengan data dasar.^)
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Start-Process -FilePath '%~f0' -Verb RunAs -ErrorAction Stop; exit 0 } catch { exit 1 }"
+  if "%errorlevel%"=="0" ( exit /b 0 )
+  echo  Ditolak - melanjutkan tanpa Administrator.
+  echo.
+)
 echo.
 echo  ==============================================
 echo   AGENT MONITOR SIPEKA LAB - Pemasangan
@@ -149,18 +162,118 @@ try {
 New-Item -ItemType Directory -Force $DataDir | Out-Null
 Set-Content -LiteralPath $Ps1Dst -Value $p.ps1 -Encoding UTF8 -Force
 
-$act = New-ScheduledTaskAction -Execute 'powershell.exe' `
-  -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Ps1Dst`" -Server `"$($p.server)`" -Token `"$($p.token)`" -PulseSec $($p.pulse)"
-$trg = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-$set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
-  -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
-Register-ScheduledTask -TaskName $NamaTask -Action $act -Trigger $trg -Settings $set -Force -ErrorAction Stop | Out-Null
+$argPs = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Ps1Dst`" -Server `"$($p.server)`" -Token $($p.token) -PulseSec $($p.pulse)"
 
-Start-ScheduledTask -TaskName $NamaTask
-Start-Sleep -Seconds 3
-$hidup = (Get-ScheduledTask -TaskName $NamaTask).State
+# ---- LAPIS 1: Task Scheduler (boot + logon, restart otomatis) ----
+# Fast Startup Windows membuat event logon tidak selalu terpicu saat PC dinyalakan
+# ulang (kernel di-resume, bukan boot dingin), jadi trigger boot DITAMBAHKAN.
+# CATATAN PENTING:
+#  - `-Trigger @($a, $b)` di PowerShell 5.1 HANYA menyimpan trigger TERAKHIR.
+#  - BootTrigger butuh Administrator -> JANGAN diandalkan; Fast Startup Windows
+#    juga membuat event logon sering tidak terpicu.
+# Solusi tanpa admin: trigger logon DITAMBAH trigger berulang tiap 5 menit
+# (watchdog). Kalau logon terlewat, tugas menyala sendiri <= 5 menit kemudian.
+# Agent punya mutex, jadi instance ganda otomatis ditolak.
+try {
+  $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argPs
+  $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+    -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
+    -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+  $sid = ([Security.Principal.WindowsIdentity]::GetCurrent()).User.Value
+  $prc = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
+
+  $trgLogon = New-ScheduledTaskTrigger -AtLogOn -User $sid
+  Register-ScheduledTask -TaskName $NamaTask -Action $act -Trigger $trgLogon `
+    -Settings $set -Principal $prc -Force -ErrorAction Stop | Out-Null
+
+  # trigger berulang (watchdog 5 menit) ditambahkan terpisah
+  try {
+    $trgUlang = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
+      -RepetitionInterval (New-TimeSpan -Minutes 5)
+    $def = Get-ScheduledTask -TaskName $NamaTask -ErrorAction Stop
+    $semua = @($def.Triggers) + @($trgUlang)
+    Set-ScheduledTask -TaskName $NamaTask -Trigger $semua -ErrorAction Stop | Out-Null
+  } catch {
+    Write-Host ("  [info] trigger watchdog dilewati: " + $_.Exception.Message) -ForegroundColor DarkGray
+  }
+} catch {
+  Write-Host ("  [peringatan] Task Scheduler: " + $_.Exception.Message) -ForegroundColor DarkYellow
+}
+
+# ---- BILA ADMIN: tambah boot trigger (butuh hak Administrator) ----
+try {
+  $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+  if ($isAdmin) {
+    $trgBoot = New-ScheduledTaskTrigger -AtStartup
+    try { $trgBoot.Delay = 'PT20S' } catch {}
+    $def2 = Get-ScheduledTask -TaskName $NamaTask -ErrorAction Stop
+    $semua2 = @($def2.Triggers) + @($trgBoot)
+    Set-ScheduledTask -TaskName $NamaTask -Trigger $semua2 -ErrorAction Stop | Out-Null
+  }
+} catch {}
+
+# ---- LAPIS 2: registry Run (cadangan bila task tidak terpicu) ----
+try {
+  $RunCmd = "`"$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe`" $argPs"
+  $RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+  Set-ItemProperty -Path $RunKey -Name 'SiPeKaAgentMonitor' -Value $RunCmd -Force
+} catch {}
+
+# ---- LAPIS 3: folder Startup (cadangan kedua) ----
+try {
+  $StartupLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'SiPeKa Agent Monitor.lnk'
+  $ws = New-Object -ComObject WScript.Shell
+  $sc = $ws.CreateShortcut($StartupLnk)
+  $sc.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+  $sc.Arguments = $argPs
+  $sc.WindowStyle = 7
+  $sc.Description = 'Agent Monitor SiPeKa Lab'
+  $sc.Save()
+} catch {}
+
+# ---- jalankan sekarang ----
+$sudahJalan = $false
+try {
+  Start-ScheduledTask -TaskName $NamaTask -ErrorAction Stop
+  Start-Sleep -Seconds 4
+  $sudahJalan = ((Get-ScheduledTask -TaskName $NamaTask).State -eq 'Running')
+} catch {}
+if (-not $sudahJalan) {
+  try {
+    Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
+      -ArgumentList $argPs -WindowStyle Hidden | Out-Null
+    Start-Sleep -Seconds 3
+    $sudahJalan = $true
+  } catch {}
+}
+
+# ---- VERIFIKASI: buktikan server MENERIMA data (bukan cuma proses hidup) ----
+$terkirim = $false
+if ($sudahJalan) {
+  $logFile = Join-Path $DataDir 'agent.log'
+  for ($c = 0; $c -lt 12; $c++) {
+    Start-Sleep -Seconds 5
+    try {
+      if (Test-Path $logFile) {
+        $isi = @(Get-Content -LiteralPath $logFile -ErrorAction SilentlyContinue)
+        if (@($isi | Where-Object { $_ -match 'OK kirim' }).Count -gt 0) { $terkirim = $true; break }
+        if (@($isi | Where-Object { $_ -match 'GAGAL' }).Count -gt 0) { break }
+      }
+    } catch {}
+  }
+}
+
 Write-Host ''
-Write-Host "  Agent terpasang. Status task: $hidup" -ForegroundColor Green
+if ($sudahJalan -and $terkirim) {
+  Write-Host '  Agent terpasang, berjalan, dan server SUDAH menerima data.' -ForegroundColor Green
+  Write-Host '  Buka dashboard untuk melihat PC ini.'
+} elseif ($sudahJalan) {
+  Write-Host '  Agent terpasang dan berjalan, tetapi pengiriman belum terkonfirmasi.' -ForegroundColor Yellow
+  Write-Host ('  Periksa: ' + (Join-Path $DataDir 'agent.log'))
+} else {
+  Write-Host '  Agent terpasang (aktif otomatis saat PC dinyalakan berikutnya).' -ForegroundColor Yellow
+}
+Write-Host '  Autostart: Task Scheduler + registry Run + folder Startup (3 lapis).'
 Write-Host '  PC ini sekarang tampil di dashboard monitor tim.'
 Write-Host '  Jendela ini tutup sendiri.'
 Start-Sleep -Seconds 4
@@ -239,8 +352,41 @@ for ($i = 0; $i -lt $baris.Count; $i++) {
 $b64 = ($baris[$i0..$i1] -join '')
 try { $p = Buka-Paket $b64 $env:SipekaPW } catch { exit 99 }
 
+# PENTING: Nonaktifkan DULU, baru hapus. Kalau hanya Stop, watchdog (trigger
+# 5 menit) bisa menyalakan agent lagi sebelum Unregister selesai.
+try { Disable-ScheduledTask -TaskName $NamaTask -ErrorAction SilentlyContinue | Out-Null } catch {}
 Stop-ScheduledTask -TaskName $NamaTask -ErrorAction SilentlyContinue
+for ($d = 0; $d -lt 20; $d++) {
+  $masih = Get-ScheduledTask -TaskName $NamaTask -ErrorAction SilentlyContinue
+  if (-not $masih -or $masih.State -ne 'Running') { break }
+  Start-Sleep -Milliseconds 500
+  Stop-ScheduledTask -TaskName $NamaTask -ErrorAction SilentlyContinue
+}
 Unregister-ScheduledTask -TaskName $NamaTask -Confirm:$false -ErrorAction SilentlyContinue
+# pastikan benar-benar hilang; kalau masih ada (ACL warisan), coba schtasks + elevasi
+if (Get-ScheduledTask -TaskName $NamaTask -ErrorAction SilentlyContinue) {
+  try { schtasks /Delete /TN $NamaTask /F 2>$null | Out-Null } catch {}
+  Start-Sleep -Milliseconds 600
+  if (Get-ScheduledTask -TaskName $NamaTask -ErrorAction SilentlyContinue) {
+    try {
+      $psExe = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+      Start-Process -FilePath $psExe -Verb RunAs -WindowStyle Hidden -Wait `
+        -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+        "schtasks /Delete /TN '$NamaTask' /F | Out-Null" -ErrorAction Stop
+      Write-Host '   - task dihapus dengan hak Administrator'
+    } catch {
+      Write-Host '   - task tidak bisa dihapus (butuh Administrator sekali); jalankan remover sebagai admin' -ForegroundColor Yellow
+    }
+  }
+}
+
+# bersihkan SEMUA sumber autostart (3 lapis):
+# 1. registry Run
+try { Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'SiPeKaAgentMonitor' -Force -ErrorAction Stop } catch {}
+# 2. shortcut di folder Startup
+try { Remove-Item (Join-Path ([Environment]::GetFolderPath('Startup')) 'SiPeKa Agent Monitor.lnk') -Force -ErrorAction Stop } catch {}
+# 3. folder ProgramData (sisa instalasi lama)
+try { Remove-Item (Join-Path $env:ProgramData 'SiPeKa') -Recurse -Force -ErrorAction Stop } catch {}
 
 # identitas mesin DIBACA SEBELUM apa pun dihapus (dibutuhkan utk purge server)
 $machineId = ''
@@ -250,12 +396,17 @@ if (-not $machineId) {
   try { $machineId = (Get-Content (Join-Path (Join-Path $env:ProgramData 'SiPeKa') 'machine.id') -Raw).Trim() } catch {}
 }
 
-# bunuh proses agent — 3 putaran dgn jeda supaya tak ada yang lolos/restart
-for ($i = 0; $i -lt 3; $i++) {
-  Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
-    Where-Object { $_.CommandLine -match 'agent_monitor\.ps1' } |
-    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-  Start-Sleep -Milliseconds 800
+# bunuh proses agent — ulang sampai benar-benar nol.
+# Watchdog (trigger 5 menit) bisa menyalakan agent TEPAT saat remove,
+# jadi sekali kill tidak cukup: ulangi hingga maksimum 12 putaran.
+$sisa = 999
+for ($i = 0; $i -lt 12; $i++) {
+  $proc = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+    Where-Object { $_.CommandLine -and $_.CommandLine -match 'agent_monitor\.ps1' })
+  $sisa = $proc.Count
+  if ($sisa -eq 0) { break }
+  foreach ($pr in $proc) { Stop-Process -Id $pr.ProcessId -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Milliseconds 900
 }
 
 # purge data PC ini di server (pulse + riwayat hilang dari database) — 2 percobaan
@@ -280,6 +431,16 @@ Remove-Item (Join-Path $DataDir 'agent_monitor.ps1') -Force -ErrorAction Silentl
 Remove-Item (Join-Path $DataDir 'machine.id')  -Force -ErrorAction SilentlyContinue
 try { Remove-Item $DataDir -Recurse -Force -ErrorAction Stop } catch {}
 try { Remove-Item (Join-Path $env:ProgramData 'SiPeKa') -Recurse -Force -ErrorAction Stop } catch {}
+
+# PUTARAN FINAL: setelah semua autostart & berkas hilang, pastikan tak ada proses
+# yang tersisa (watchdog bisa menyalakan agent tepat sebelum task dihapus).
+for ($f = 0; $f -lt 6; $f++) {
+  $sisa2 = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+    Where-Object { $_.CommandLine -and $_.CommandLine -match 'agent_monitor\.ps1' })
+  if ($sisa2.Count -eq 0) { break }
+  foreach ($pr in $sisa2) { Stop-Process -Id $pr.ProcessId -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Milliseconds 700
+}
 
 Write-Host ''
 Write-Host '  Agent sudah dicopot total:' -ForegroundColor Green

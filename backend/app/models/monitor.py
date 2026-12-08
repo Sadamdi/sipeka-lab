@@ -23,3 +23,10 @@ class PcPulse(Base):
     jam_nyala_minggu: Mapped[str] = mapped_column(String(10), default="")
     versi_agent: Mapped[str] = mapped_column(String(20), default="")
     tugas: Mapped[str] = mapped_column(Text, default="")
+    # --- data lengkap (v2) ---
+    jaringan_adapter: Mapped[str] = mapped_column(Text, default="[]")
+    wifi: Mapped[str] = mapped_column(Text, default="{}")
+    baterai: Mapped[str] = mapped_column(Text, default="{}")
+    suhu: Mapped[str] = mapped_column(Text, default="[]")
+    statik: Mapped[str] = mapped_column(Text, default="{}")
+    statik_waktu: Mapped[int] = mapped_column(default=0)

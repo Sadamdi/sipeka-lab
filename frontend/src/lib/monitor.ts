@@ -17,6 +17,12 @@ export interface PcRingkas {
   uptime_jam: string
   proses_top: string
   jaringan: string
+  jaringan_adapter: string
+  wifi: string
+  baterai: string
+  suhu: string
+  statik: string
+  statik_waktu: number
   jam_nyala_minggu: string
   versi_agent: string
   tugas: string
@@ -51,6 +57,12 @@ export interface TitikRiwayat {
   cpu: string
   ram: string
   disk: string
+  suhu?: string
+  daya?: string
+  rx?: string
+  tx?: string
+  disk_r?: string
+  disk_w?: string
 }
 
 export function riwayatPc(adminToken: string, pcId: string) {

@@ -77,9 +77,19 @@ async def pulse(request: Request, db: Session = Depends(get_db)) -> dict:
     d["waktu"] = int(time.time())
     d["ip"] = request.client.host if request.client else ""
     d["online"] = True
-    for k in ("cpu", "ram", "disk", "gpu", "jaringan", "proses_top"):
+    for k in ("cpu", "ram", "disk", "gpu", "jaringan", "proses_top",
+              "jaringan_adapter", "wifi", "baterai", "suhu"):
         if not isinstance(d.get(k), str):
             d[k] = json.dumps(d.get(k), ensure_ascii=False)
+    statik = d.pop("statik", None)
+    lama = db.scalar(select(PcPulse).where(PcPulse.pc_id == d["pc_id"]))
+    if statik and not isinstance(statik, str):
+        d["statik"] = json.dumps(statik, ensure_ascii=False)
+        d["statik_waktu"] = d["waktu"]
+    elif lama is not None:
+        # pulse tanpa data statik: pertahankan statik yang sudah ada
+        d["statik"] = lama.statik
+        d["statik_waktu"] = lama.statik_waktu
     db.execute(delete(PcPulse).where(PcPulse.pc_id == d["pc_id"]))
     db.add(PcPulse(**{k: v for k, v in d.items() if hasattr(PcPulse, k)}))
     # riwayat ringkas untuk grafik live (CPU/RAM/disk C)
@@ -102,8 +112,33 @@ async def pulse(request: Request, db: Session = Depends(get_db)) -> dict:
         disk_c = str(disk_obj.get("C", {}).get("bebas_gb", ""))
     except Exception:
         pass
+    cpu_suhu = cpu_daya = ""
+    try:
+        o = json.loads(d["cpu"])
+        cpu_suhu = "" if o.get("suhu_c") is None else str(o.get("suhu_c"))
+        cpu_daya = "" if o.get("daya_w") is None else str(o.get("daya_w"))
+    except Exception:
+        pass
+    net_rx = net_tx = ""
+    try:
+        ad = json.loads(d["jaringan_adapter"])
+        rx = sum(float(a.get("rx_bps") or 0) for a in ad)
+        tx = sum(float(a.get("tx_bps") or 0) for a in ad)
+        net_rx, net_tx = str(round(rx)), str(round(tx))
+    except Exception:
+        pass
+    d_baca = d_tulis = ""
+    try:
+        fk = json.loads(d["disk"]).get("fisik") or []
+        d_baca = str(round(sum(float(f.get("baca_bps") or 0) for f in fk)))
+        d_tulis = str(round(sum(float(f.get("tulis_bps") or 0) for f in fk)))
+    except Exception:
+        pass
     db.add(RiwayatPc(pc_id=d["pc_id"], waktu=d["waktu"], cpu_beban=cpu_beban,
-                     ram_pakai=ram_pakai, disk_c_bebas=disk_c))
+                     ram_pakai=ram_pakai, disk_c_bebas=disk_c,
+                     cpu_suhu=cpu_suhu, cpu_daya_w=cpu_daya,
+                     net_rx_bps=net_rx, net_tx_bps=net_tx,
+                     disk_baca_bps=d_baca, disk_tulis_bps=d_tulis))
     # buang riwayat lebih tua dari retensi
     db.execute(delete(RiwayatPc).where(RiwayatPc.waktu < d["waktu"] - RIWAYAT_RETENSI))
     db.commit()
@@ -120,7 +155,18 @@ def riwayat_pc(pc_id: str, token: str, db: Session = Depends(get_db)) -> dict:
     return {
         "pc_id": pc_id,
         "titik": [
-            {"t": r.waktu, "cpu": r.cpu_beban, "ram": r.ram_pakai, "disk": r.disk_c_bebas}
+            {
+                "t": r.waktu,
+                "cpu": r.cpu_beban,
+                "ram": r.ram_pakai,
+                "disk": r.disk_c_bebas,
+                "suhu": r.cpu_suhu,
+                "daya": r.cpu_daya_w,
+                "rx": r.net_rx_bps,
+                "tx": r.net_tx_bps,
+                "disk_r": r.disk_baca_bps,
+                "disk_w": r.disk_tulis_bps,
+            }
             for r in rows
         ],
     }
@@ -148,6 +194,12 @@ def daftar_pc(token: str, db: Session = Depends(get_db)) -> dict:
                 "uptime_jam": r.uptime_jam,
                 "proses_top": r.proses_top,
                 "jaringan": r.jaringan,
+                "jaringan_adapter": r.jaringan_adapter,
+                "wifi": r.wifi,
+                "baterai": r.baterai,
+                "suhu": r.suhu,
+                "statik": r.statik,
+                "statik_waktu": r.statik_waktu,
                 "jam_nyala_minggu": r.jam_nyala_minggu,
                 "versi_agent": r.versi_agent,
                 "tugas": r.tugas,
@@ -179,6 +231,12 @@ def detail_pc(pc_id: str, token: str, db: Session = Depends(get_db)) -> dict:
         "uptime_jam": r.uptime_jam,
         "proses_top": r.proses_top,
         "jaringan": r.jaringan,
+        "jaringan_adapter": r.jaringan_adapter,
+        "wifi": r.wifi,
+        "baterai": r.baterai,
+        "suhu": r.suhu,
+        "statik": r.statik,
+        "statik_waktu": r.statik_waktu,
         "jam_nyala_minggu": r.jam_nyala_minggu,
         "versi_agent": r.versi_agent,
         "tugas": r.tugas,

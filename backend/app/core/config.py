@@ -24,6 +24,22 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
 
+def _bersih(v: str) -> str:
+    """Buang spasi/CR/LF di ujung nilai .env.
+
+    Tanpa ini, `MONITOR_TOKEN=abc<newline>` terbaca 49 karakter (bukan 48),
+    sehingga perbandingan token di endpoint gagal dengan 401.
+    """
+    return v.strip().strip('"').strip("'").strip()
+
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    s = Settings()
+    # normalisasi seluruh token/rahasia setelah dibaca pydantic
+    for nama in ("ingest_token", "admin_token", "monitor_token", "admin_user",
+                 "admin_pw_bcrypt", "secret_key", "database_url"):
+        v = getattr(s, nama, None)
+        if isinstance(v, str) and v:
+            object.__setattr__(s, nama, _bersih(v))
+    return s
