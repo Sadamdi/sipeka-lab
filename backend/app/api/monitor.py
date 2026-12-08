@@ -1,7 +1,8 @@
 """Ingest telemetri live dari agent-monitor tiap PC (token tulis) dan data untuk dashboard admin.
 
-Agent mengirim JSON terenkripsi (AES-256-GCM, kunci turun dari MONITOR_TOKEN via PBKDF2-SHA256).
+Agent mengirim JSON terenkripsi (AES-256-CBC+HMAC, kunci dari MONITOR_TOKEN via PBKDF2).
 Token dibutuhkan di body; tanpa token yang benar semua endpoint menolak.
+Riwayat pulse disimpan untuk grafik live; dibersihkan otomatis (retensi 2 jam).
 """
 import base64
 import hashlib
@@ -16,11 +17,13 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.monitor import PcPulse
+from app.models.riwayat import RiwayatPc
 from app.models.scan import ScanPerangkat
 
 router = APIRouter(tags=["monitor"])
 
 ONLINE_BATAS = 45  # detik tanpa pulse -> dianggap offline
+RIWAYAT_RETENSI = 7200  # detik (2 jam) riwayat dipertahankan
 
 
 def _kunci_aes() -> bytes:
@@ -79,8 +82,48 @@ async def pulse(request: Request, db: Session = Depends(get_db)) -> dict:
             d[k] = json.dumps(d.get(k), ensure_ascii=False)
     db.execute(delete(PcPulse).where(PcPulse.pc_id == d["pc_id"]))
     db.add(PcPulse(**{k: v for k, v in d.items() if hasattr(PcPulse, k)}))
+    # riwayat ringkas untuk grafik live (CPU/RAM/disk C)
+    cpu_beban = ""
+    try:
+        cpu_obj = json.loads(d["cpu"])
+        cpu_beban = str(cpu_obj.get("beban", ""))
+    except Exception:
+        pass
+    ram_pakai = ""
+    try:
+        ram_obj = json.loads(d["ram"])
+        tot, bebas = float(ram_obj.get("total_gb", 0) or 0), float(ram_obj.get("bebas_gb", 0) or 0)
+        ram_pakai = str(round((tot - bebas) / tot * 100, 1)) if tot else ""
+    except Exception:
+        pass
+    disk_c = ""
+    try:
+        disk_obj = json.loads(d["disk"])
+        disk_c = str(disk_obj.get("C", {}).get("bebas_gb", ""))
+    except Exception:
+        pass
+    db.add(RiwayatPc(pc_id=d["pc_id"], waktu=d["waktu"], cpu_beban=cpu_beban,
+                     ram_pakai=ram_pakai, disk_c_bebas=disk_c))
+    # buang riwayat lebih tua dari retensi
+    db.execute(delete(RiwayatPc).where(RiwayatPc.waktu < d["waktu"] - RIWAYAT_RETENSI))
     db.commit()
     return {"ok": True}
+
+
+@router.get("/monitor/riwayat/{pc_id}")
+def riwayat_pc(pc_id: str, token: str, db: Session = Depends(get_db)) -> dict:
+    """Deret waktu (waktu, cpu, ram, disk_c) untuk grafik live — maksimal 2 jam."""
+    _token_ok(token, get_settings().admin_token)
+    rows = db.scalars(
+        select(RiwayatPc).where(RiwayatPc.pc_id == pc_id).order_by(RiwayatPc.waktu)
+    ).all()
+    return {
+        "pc_id": pc_id,
+        "titik": [
+            {"t": r.waktu, "cpu": r.cpu_beban, "ram": r.ram_pakai, "disk": r.disk_c_bebas}
+            for r in rows
+        ],
+    }
 
 
 @router.get("/monitor/pcs")
@@ -153,8 +196,26 @@ def detail_pc(pc_id: str, token: str, db: Session = Depends(get_db)) -> dict:
 def hapus_pc(pc_id: str, token: str, db: Session = Depends(get_db)) -> dict:
     _token_ok(token, get_settings().admin_token)
     db.execute(delete(PcPulse).where(PcPulse.pc_id == pc_id))
+    db.execute(delete(RiwayatPc).where(RiwayatPc.pc_id == pc_id))
     db.commit()
     return {"ok": True, "hapus": pc_id}
+
+
+@router.post("/monitor/purge")
+async def purge_pc(request: Request, db: Session = Depends(get_db)) -> dict:
+    """Purge total satu PC: dipanggil AGENT_REMOVER di PC terkait (token monitor).
+
+    Body: {token, machine_id} — menghapus pulse + seluruh riwayat PC itu.
+    """
+    body = await request.json()
+    _token_ok(str(body.get("token", "")), get_settings().monitor_token)
+    pc_id = str(body.get("machine_id", ""))[:120]
+    if not pc_id:
+        raise HTTPException(400, "machine_id wajib")
+    db.execute(delete(PcPulse).where(PcPulse.pc_id == pc_id))
+    db.execute(delete(RiwayatPc).where(RiwayatPc.pc_id == pc_id))
+    db.commit()
+    return {"ok": True, "purge": pc_id}
 
 
 @router.get("/monitor/statistik")

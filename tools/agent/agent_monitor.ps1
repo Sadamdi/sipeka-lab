@@ -15,7 +15,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
 
 $AgentVersion = '1.0'
-$IdDir  = Join-Path $env:ProgramData 'SiPeKa'
+$IdDir  = Join-Path $env:LOCALAPPDATA 'SiPeKa'
 $IdFile = Join-Path $IdDir 'machine.id'
 
 # ---------- identitas mesin yang stabil ----------
@@ -163,11 +163,25 @@ function Kirim-Pulse {
   try {
     [void](Invoke-RestMethod -Uri "$Server/api/monitor/pulse" -Method Post -Body $body `
       -ContentType 'application/json' -TimeoutSec 10 -UserAgent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) SiPeKaAgent')
+    # simpan titik riwayat lokal utk grafik (maks 480 titik = 2 jam @15s)
+    $script:riwayat += ,@([int][double]::Parse((Get-Date -UFormat %s)), [double]$d.cpu.beban, [double]$d.ram.total_gb - [double]$d.ram.bebas_gb)
+    if ($script:riwayat.Count -gt 480) { $script:riwayat = $script:riwayat[-480..-1] }
     return $true
   } catch { return $false }
 }
 
+# dipanggil AGENT_REMOVER: purge data PC ini di server lalu keluar
+if ($env:SIPEKA_PURGE -eq '1') {
+  $body = @{ token = $Token; machine_id = $script:machineId } | ConvertTo-Json -Compress
+  try {
+    [void](Invoke-RestMethod -Uri "$Server/api/monitor/purge" -Method Post -Body $body `
+      -ContentType 'application/json' -TimeoutSec 10 -UserAgent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) SiPeKaAgent')
+  } catch {}
+  exit 0
+}
+
 Hitung-JamNyala
+$script:riwayat = @()
 while ($true) {
   if (-not (Dashboard-Terbuka)) {
     if (Kirim-Pulse) { $script:gagal = 0 } else { $script:gagal++ }

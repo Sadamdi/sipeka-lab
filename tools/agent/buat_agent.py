@@ -202,7 +202,9 @@ if "%EC%"=="99" (
   timeout /t 5 >nul
   exit /b 1
 )
-(goto) 2>nul & del "%~f0"
+rem remover TIDAK menghapus diri (bisa dipakai ulang bila agent terpasang lagi)
+timeout /t 6 >nul
+exit /b 0
 #>
 # Blok remover: verifikasi password (atau kunci bawaan), lalu copot semua.
 $ErrorActionPreference = 'Continue'
@@ -212,7 +214,6 @@ $NamaTask = 'SiPeKaAgentMonitor'
 
 function Buka-Paket([string]$b64, [string]$pw) {
   # pw kosong = mode tanpa password: kunci diturunkan dari kunci bawaan paket
-  # (bite byte bawaan disuntik saat build ke variabel $KunciBawaan)
   if (-not $pw) { $pw = $KunciBawaan }
   $k = [System.Security.Cryptography.Rfc2898DeriveBytes]::new(
     $pw, [Text.Encoding]::UTF8.GetBytes('sipeka-agent-v1'), 60000,
@@ -224,7 +225,10 @@ function Buka-Paket([string]$b64, [string]$pw) {
   $hexDg = (($mac.ComputeHash($iv + $ct)) | ForEach-Object { $_.ToString('x2') }) -join ''
   $hexTag = ($tag | ForEach-Object { $_.ToString('x2') }) -join ''
   if (-not ($hexDg -eq $hexTag)) { exit 99 }
-  return $true
+  $aes = [System.Security.Cryptography.Aes]::Create()
+  $aes.Key = $aesK; $aes.IV = $iv; $aes.Mode = 'CBC'; $aes.Padding = 'PKCS7'
+  $pt = $aes.CreateDecryptor().TransformFinalBlock($ct, 0, $ct.Length)
+  return [Text.Encoding]::UTF8.GetString($pt) | ConvertFrom-Json
 }
 
 $baris = Get-Content -LiteralPath $env:SELF
@@ -233,7 +237,7 @@ for ($i = 0; $i -lt $baris.Count; $i++) {
   if ($baris[$i] -eq '#==PAYLOAD==#') { if ($i0 -eq 0) { $i0 = $i + 1 } else { $i1 = $i - 1 } }
 }
 $b64 = ($baris[$i0..$i1] -join '')
-try { Buka-Paket $b64 $env:SipekaPW | Out-Null } catch { exit 99 }
+try { $p = Buka-Paket $b64 $env:SipekaPW } catch { exit 99 }
 
 Stop-ScheduledTask -TaskName $NamaTask -ErrorAction SilentlyContinue
 Unregister-ScheduledTask -TaskName $NamaTask -Confirm:$false -ErrorAction SilentlyContinue
@@ -241,6 +245,18 @@ Unregister-ScheduledTask -TaskName $NamaTask -Confirm:$false -ErrorAction Silent
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
   Where-Object { $_.CommandLine -match 'agent_monitor\.ps1' } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
+# purge data PC ini di server (pulse + riwayat hilang dari database) — satu percobaan
+$machineId = ''
+try { $machineId = (Get-Content (Join-Path $DataDir 'machine.id') -Raw).Trim() } catch {}
+if ($machineId) {
+  $purge = @{ token = $p.token; machine_id = $machineId } | ConvertTo-Json -Compress
+  try {
+    [void](Invoke-RestMethod -Uri "$($p.server)/api/monitor/purge" -Method Post -Body $purge `
+      -ContentType 'application/json' -TimeoutSec 10 -UserAgent 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) SiPeKaAgent')
+    Write-Host '   - data PC ini di server dipurge total'
+  } catch { Write-Host '   - purge server gagal (PC akan hilang sendiri dalam 45 dtk)' }
+}
 
 Remove-Item (Join-Path $DataDir 'agent_monitor.ps1') -Force -ErrorAction SilentlyContinue
 Remove-Item (Join-Path $DataDir 'machine.id')  -Force -ErrorAction SilentlyContinue
@@ -266,10 +282,10 @@ else:
 (folder / "AGENT_REMOVER.bat").write_bytes(b"".join((b + "\r\n").encode("utf-8") for b in remover_isi.replace("\r\n", "\n").split("\n")))
 
 # ---------- REMOVER DARURAT (tanpa password, langsung copot) ----------
-DARURAT = REMOVER.replace('set /p "PW=  Password pemasangan: "', 'set "SipekaPW="').replace(
-    "try { Buka-Paket $b64 $env:SipekaPW | Out-Null } catch { exit 99 }",
-    "# mode darurat: tanpa verifikasi payload, langsung copot",
-)
+DARURAT = REMOVER.replace('__PROMPT_PW_RM__', 'set "PW="').replace(
+    "try { $p = Buka-Paket $b64 $env:SipekaPW } catch { exit 99 }",
+    "$p = [pscustomobject]@{ token = '__DTOK__'; server = '__DSRV__' }  # darurat: nilai build",
+).replace("__DSRV__", server).replace("__DTOK__", token)
 (folder / "REMOVER_DARURAT.bat").write_bytes(b"".join((b + "\r\n").encode("utf-8") for b in DARURAT.replace("\r\n", "\n").split("\n")))
 
 print(f"OK -> {folder}")

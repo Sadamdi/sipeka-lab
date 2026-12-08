@@ -46,6 +46,19 @@ export function detailPc(adminToken: string, pcId: string) {
   return api<PcDetail>(`/monitor/pc/${encodeURIComponent(pcId)}?token=${encodeURIComponent(adminToken)}`)
 }
 
+export interface TitikRiwayat {
+  t: number
+  cpu: string
+  ram: string
+  disk: string
+}
+
+export function riwayatPc(adminToken: string, pcId: string) {
+  return api<{ titik: TitikRiwayat[] }>(
+    `/monitor/riwayat/${encodeURIComponent(pcId)}?token=${encodeURIComponent(adminToken)}`,
+  )
+}
+
 export function hapusPc(adminToken: string, pcId: string) {
   return api<{ ok: boolean }>(`/monitor/pc/${encodeURIComponent(pcId)}?token=${encodeURIComponent(adminToken)}`, {
     method: 'DELETE',
