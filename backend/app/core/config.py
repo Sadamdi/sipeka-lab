@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     secret_key: str = "dev-only-ganti-di-produksi"
     access_token_expire_minutes: int = 480
     cors_origins: str = "http://localhost:5173"
+    ingest_token: str = ""
+    admin_token: str = ""
 
     @property
     def cors_list(self) -> list[str]:
@@ -21,4 +23,10 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    s = Settings()
+    # buang spasi/CR/LF di ujung token .env agar perbandingan token tidak gagal
+    for nama in ("ingest_token", "admin_token"):
+        v = getattr(s, nama, None)
+        if isinstance(v, str) and v:
+            object.__setattr__(s, nama, v.strip().strip('"').strip("'"))
+    return s
