@@ -66,9 +66,13 @@ function Protect-Json([object]$obj, [string]$secret) {
 # supaya lampu "Admin melihat" di dashboard tidak berkedip karena data sendiri.
 # Penanda: proses browser dengan judul jendela berisi 'SiPeKa Monitor'.
 function Dashboard-Terbuka {
+  # Hanya berhenti bila JENDELA dashboard sedang AKTIF (focused) — bukan sekadar terbuka.
   try {
+    $sig = '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();'
+    $tipe = Add-Type -MemberDefinition $sig -Name W32 -Namespace Native -PassThru
+    $fg = $tipe::GetForegroundWindow()
     $procs = @(Get-Process -Name chrome, msedge, firefox, brave -ErrorAction SilentlyContinue |
-      Where-Object { $_.MainWindowTitle -match 'SiPeKa' })
+      Where-Object { $_.MainWindowTitle -match 'SiPeKa' -and $_.MainWindowHandle -eq $fg })
     if ($procs.Count -gt 0) { return $true }
   } catch {}
   return $false

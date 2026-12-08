@@ -88,7 +88,7 @@ echo  ==============================================
 echo   AGENT MONITOR SIPEKA LAB - Pemasangan
 echo  ==============================================
 echo.
-set /p "PW=  Password pemasangan (kosong = tanpa password): "
+__PROMPT_PW__
 set "SipekaPW=%PW%"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "iex ((Get-Content -LiteralPath $env:SELF) -join [Environment]::NewLine)"
 set "EC=%errorlevel%"
@@ -99,20 +99,20 @@ if "%EC%"=="99" (
   timeout /t 5 >nul
   exit /b 1
 )
-if not "%EC%"=="10" (
-  color 6F
-  echo.
-  echo  Pemasangan gagal (kode %EC%). Jendela tutup sendiri.
-  timeout /t 8 >nul
-  exit /b %EC%
+if "%EC%"=="10" (
+  rem sukses: hapus diri lalu tutup tanpa jendela tertinggal
+  (goto) 2>nul & del "%~f0"
 )
-rem EC=10 -> sukses: hapus diri lalu tutup tanpa jendela tertinggal
-(goto) 2>nul & del "%~f0"
+color 6F
+echo.
+echo  Pemasangan gagal (kode %EC%). Jendela tutup sendiri.
+timeout /t 8 >nul
+exit /b %EC%
 #>
 # Blok loader: dekripsi payload dengan password (atau kunci bawaan), lalu pasang.
 $ErrorActionPreference = 'Stop'
 $KunciBawaan = '__KUNCI_BAWAAN__'
-$DataDir  = Join-Path $env:ProgramData 'SiPeKa'
+$DataDir  = Join-Path $env:LOCALAPPDATA 'SiPeKa'
 $Ps1Dst   = Join-Path $DataDir 'agent_monitor.ps1'
 $NamaTask = 'SiPeKaAgentMonitor'
 
@@ -169,7 +169,7 @@ exit 10
 
 # kalau TANPA password: prompt-nya dihapus + kunci bawaan disuntik ke loader
 if not pakai_pw:
-    LOADER = LOADER.replace('set /p "PW=  Password pemasangan (kosong = tanpa password): "', 'set "PW="')
+    LOADER = LOADER.replace('__PROMPT_PW__', 'set "PW="')
     LOADER = LOADER.replace("__KUNCI_BAWAAN__", kunci_bawaan)
 else:
     LOADER = LOADER.replace("__KUNCI_BAWAAN__", "X-TIDAK-DIPAKAI-X")
@@ -207,7 +207,7 @@ if "%EC%"=="99" (
 # Blok remover: verifikasi password (atau kunci bawaan), lalu copot semua.
 $ErrorActionPreference = 'Continue'
 $KunciBawaan = '__KUNCI_BAWAAN__'
-$DataDir  = Join-Path $env:ProgramData 'SiPeKa'
+$DataDir  = Join-Path $env:LOCALAPPDATA 'SiPeKa'
 $NamaTask = 'SiPeKaAgentMonitor'
 
 function Buka-Paket([string]$b64, [string]$pw) {
