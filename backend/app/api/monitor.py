@@ -167,3 +167,21 @@ def statistik(token: str, db: Session = Depends(get_db)) -> dict:
         if (now - int(r or 0)) <= ONLINE_BATAS:
             onl += 1
     return {"total": total, "online": onl, "offline": total - onl}
+
+
+@router.post("/monitor/login")
+async def login(request: Request) -> dict:
+    """Tukar username+password dashboard -> ADMIN_TOKEN. Hash bcrypt disimpan di .env server."""
+    import bcrypt as _bcrypt
+
+    s = get_settings()
+    body = await request.json()
+    user = str(body.get("user", ""))
+    pw = str(body.get("password", ""))
+    if not s.admin_pw_bcrypt:
+        raise HTTPException(404, "login password tidak diaktifkan")
+    if not hmac.compare_digest(user.encode(), s.admin_user.encode()):
+        raise HTTPException(401, "user/password salah")
+    if not _bcrypt.checkpw(pw.encode(), s.admin_pw_bcrypt.encode()):
+        raise HTTPException(401, "user/password salah")
+    return {"token": s.admin_token}

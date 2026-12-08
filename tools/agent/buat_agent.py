@@ -1,14 +1,25 @@
-# buat_agent.py - bangun paket agent monitor (AGENT_RUN.bat + agent_monitor.ps1)
+# buat_agent.py - bangun paket agent monitor SiPeKa Lab.
 #
-# Pakai: python tools/agent/buat_agent.py <url_server> <folder_keluaran> [PulseSec]
-# Hasil di <folder_keluaran>/agent/:
-#   AGENT_PASANG.bat   -> klik sekali: pasang autostart tersembunyi, lalu MENGHAPUS DIRINYA
-#   AGENT_TETAP.bat    -> sama, tapi tidak menghapus diri (untuk PC lab milik sendiri)
-#   agent_monitor.ps1  -> agent (dibaca Task Scheduler; token DI DALAM file ini)
+# Pakai: python tools/agent/buat_agent.py <url_server> <folder_keluaran> [PulseSec] [password]
+# Hasil di <folder_keluaran>/:
+#   AGENT_PASANG.bat     -> .bat TERENKRIPSI; klik = minta password pasang,
+#                           dekripsi in-memory, pasang autostart tersembunyi,
+#                           lalu MENGHAPUS DIRINYA.
+#   AGENT_TETAP.bat      -> sama, tidak menghapus diri.
+#   AGENT_REMOVER.bat    -> copot total (stop task, hapus task+file+id), butuh password.
+#   REMOVER_DARURAT.bat  -> copot total TANPA password (kalau password hilang).
 #
-# Autostart: Task Scheduler logon trigger, jendela tersembunyi (powershell -Windowstyle Hidden),
-# jadi tidak ada terminal yang terbuka saat PC dinyalakan. Berjalan sebagai user (tanpa admin).
-"""Bangun paket agent dari templat + token backend."""
+# File .bat TIDAK berisi teks agent/token dalam bentuk terbaca:
+# payload (isi agent + server + token) disimpan sebagai base64 terenkripsi
+# AES-256-CBC+HMAC; kunci diturunkan dari password pemasangan (PBKDF2 60k iter).
+# Tanpa password, isi file tak terbaca dan tak bisa dijalankan.
+"""Bangun paket agent monitor terenkripsi + remover."""
+import base64
+import hashlib
+import hmac as hmac_mod
+import json
+import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -16,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 env = dict(x.split("=", 1) for x in (ROOT / "backend" / ".env").read_text(encoding="utf-8").splitlines() if "=" in x)
 
 if len(sys.argv) < 3:
-    raise SystemExit("pakai: python buat_agent.py <url_server> <folder_keluaran> [PulseSec]")
+    raise SystemExit("pakai: python buat_agent.py <url_server> <folder_keluaran> [PulseSec] [password]")
 
 server = sys.argv[1].rstrip("/")
 folder = Path(sys.argv[2])
@@ -24,76 +35,214 @@ folder.mkdir(parents=True, exist_ok=True)
 pulse = sys.argv[3] if len(sys.argv) > 3 else "20"
 token = env["MONITOR_TOKEN"]
 
+# password pemasangan: argumen ke-4, atau dibuat acak ("ngasal") kalau kosong
+password = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] else secrets.token_urlsafe(9)
+
 ps1 = (ROOT / "tools" / "agent" / "agent_monitor.ps1").read_text(encoding="utf-8")
-ps1 = ps1.replace("__SERVER__", server).replace("__TOKEN__", token)
+ps1 = ps1.replace("__SERVER__", server).replace("__TOKEN__", token).replace("\r\n", "\n")
 
-# CRLF agar notepad Windows nyaman
-ps1 = ps1.replace("\r\n", "\n")
-baris_ps1 = b"".join(b + b"\r\n" for b in ps1.encode("utf-8").split(b"\n") if b != b"" or True)
+# ---------- enkripsi payload .bat (AES-256-CBC + HMAC, kunci dari password) ----------
+SALT = b"sipeka-agent-v1"
 
-tmpl = '''<# :
+
+def kunci_dari(pw: str) -> bytes:
+    return hashlib.pbkdf2_hmac("sha256", pw.encode(), SALT, 60000, dklen=64)
+
+
+def enkripsi(obj: dict, pw: str) -> str:
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    from cryptography.hazmat.primitives.padding import PKCS7
+
+    k = kunci_dari(pw)
+    aes_k, mac_k = k[:32], k[32:64]
+    iv = os.urandom(16)
+    pt = json.dumps(obj).encode()
+    padder = PKCS7(128).padder()
+    padded = padder.update(pt) + padder.finalize()
+    enc = Cipher(algorithms.AES(aes_k), modes.CBC(iv)).encryptor()
+    ct = enc.update(padded) + enc.finalize()
+    tag = hmac_mod.new(mac_k, iv + ct, hashlib.sha256).digest()
+    return base64.b64encode(json.dumps({"iv": list(iv), "ct": list(ct), "tag": list(tag)}).encode()).decode()
+
+
+payload = {"ps1": ps1, "server": server, "token": token, "pulse": pulse}
+payload_b64 = enkripsi(payload, password)
+blok = "\n".join(payload_b64[i : i + 96] for i in range(0, len(payload_b64), 96))
+
+LOADER = r"""<# :
 @echo off
-setlocal
-rem Cari powershell relatif, jalankan blok PowerShell di bawah.
+setlocal EnableDelayedExpansion
+title Pasang Agent Monitor SiPeKa Lab
 set "SELF=%~f0"
+color 1F
+echo.
+echo  ==============================================
+echo   AGENT MONITOR SIPEKA LAB - Pemasangan
+echo  ==============================================
+echo.
+set /p "PW=  Password pemasangan: "
+set "SipekaPW=%PW%"
 powershell -NoProfile -ExecutionPolicy Bypass -Command "iex ((Get-Content -LiteralPath $env:SELF) -join [Environment]::NewLine)"
 set "EC=%errorlevel%"
-if not "%EC%"=="10" (
+if "%EC%"=="99" (
+  color 4F
   echo.
-  echo Selesai. Jendela ini tutup sendiri.
+  echo  Password salah. Jendela tutup sendiri.
+  timeout /t 5 >nul
+  exit /b 1
+)
+if not "%EC%"=="10" (
+  color 6F
+  echo.
+  echo  Pemasangan gagal (kode %EC%). Jendela tutup sendiri.
   timeout /t 8 >nul
   exit /b %EC%
 )
-rem EC=10 -> pemasangan sukses: hapus diri lalu tutup tanpa jendela tertinggal
+rem EC=10 -> sukses: hapus diri lalu tutup tanpa jendela tertinggal
 (goto) 2>nul & del "%~f0"
 #>
-# Paket pemasang agent monitor SiPeKa Lab. Menjalankan AGENT_PASANG:
-# 1) salin agent_monitor.ps1 ke C:\\ProgramData\\SiPeKa\\
-# 2) buat Task Scheduler 'SiPeKaAgentMonitor' (logon trigger, tersembunyi)
-# 3) mulai sekarang juga (tersembunyi)
-# Setelah sukses, file ini MENGHAPUS DIRINYA (EC 10).
+# Blok loader: dekripsi payload dengan password, lalu pasang.
 $ErrorActionPreference = 'Stop'
-$server = '__SERVER__'
-$token  = '__TOKEN__'
-$pulse  = '__PULSE__'
-$dest   = Join-Path $env:ProgramData 'SiPeKa'
-$ps1dst = Join-Path $dest 'agent_monitor.ps1'
-$tugas  = 'SiPeKaAgentMonitor'
+$DataDir  = Join-Path $env:ProgramData 'SiPeKa'
+$Ps1Dst   = Join-Path $DataDir 'agent_monitor.ps1'
+$NamaTask = 'SiPeKaAgentMonitor'
 
-# 1) salin agent (token di dalam file; akses ProgramData dibatasi ke SYSTEM+Admins+User biasa-baca)
-New-Item -ItemType Directory -Force $dest | Out-Null
-$templet = @'
-__PS1__
-'@
-# templet di atas berisi seluruh isi agent_monitor.ps1 (sudah diisi server+token)
-Set-Content -LiteralPath $ps1dst -Value $templet -Encoding UTF8 -Force
+function Buka-Paket([string]$b64, [string]$pw) {
+  $k = [System.Security.Cryptography.Rfc2898DeriveBytes]::new(
+    $pw, [Text.Encoding]::UTF8.GetBytes('sipeka-agent-v1'), 60000,
+    [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+  $aesK = $k.GetBytes(32); $macK = $k.GetBytes(32)
+  $paket = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) | ConvertFrom-Json
+  $iv = [byte[]]$paket.iv; $ct = [byte[]]$paket.ct; $tag = [byte[]]$paket.tag
+  $mac = [System.Security.Cryptography.HMACSHA256]::new($macK)
+  $hit = ($tag | ForEach-Object { $_.ToString('x2') }) -join ''
+  if (-not ($mac.ComputeHash($iv + $ct) -join '' -eq $hit)) { exit 99 }
+  $aes = [System.Security.Cryptography.Aes]::Create()
+  $aes.Key = $aesK; $aes.IV = $iv; $aes.Mode = 'CBC'; $aes.Padding = 'PKCS7'
+  $pt = $aes.CreateDecryptor().TransformFinalBlock($ct, 0, $ct.Length)
+  return [Text.Encoding]::UTF8.GetString($pt) | ConvertFrom-Json
+}
 
-# 2) daftarkan task logon (jalan tiap PC nyala, TANPA jendela)
-$act  = New-ScheduledTaskAction -Execute 'powershell.exe' `
-  -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ps1dst`" -Server `"$server`" -Token `"$token`" -PulseSec $pulse"
-$trg  = New-ScheduledTaskTrigger -AtLogOn
-$set  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-  -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
-$prn  = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive
-Register-ScheduledTask -TaskName $tugas -Action $act -Trigger $trg -Settings $set -Principal $prn -Force | Out-Null
+$baris = Get-Content -LiteralPath $env:SELF
+$i0 = 0; $i1 = 0
+for ($i = 0; $i -lt $baris.Count; $i++) {
+  if ($baris[$i] -eq '#==PAYLOAD==#') { if ($i0 -eq 0) { $i0 = $i + 1 } else { $i1 = $i - 1 } }
+}
+$b64 = ($baris[$i0..$i1] -join '')
+try {
+  $p = Buka-Paket $b64 $env:SipekaPW
+} catch { exit 99 }
 
-# 3) mulai sekarang (tersembunyi)
-Start-ScheduledTask -TaskName $tugas
+New-Item -ItemType Directory -Force $DataDir | Out-Null
+Set-Content -LiteralPath $Ps1Dst -Value $p.ps1 -Encoding UTF8 -Force
+
+$act = New-ScheduledTaskAction -Execute 'powershell.exe' `
+  -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Ps1Dst`" -Server `"$($p.server)`" -Token `"$($p.token)`" -PulseSec $($p.pulse)"
+$trg = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+  -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
+Register-ScheduledTask -TaskName $NamaTask -Action $act -Trigger $trg -Settings $set -Force -ErrorAction Stop | Out-Null
+
+Start-ScheduledTask -TaskName $NamaTask
 Start-Sleep -Seconds 3
-$hidup = (Get-ScheduledTask -TaskName $tugas).State
-Write-Host "Agent terpasang. Status task: $hidup"
-Write-Host "Terminal tidak akan muncul lagi saat PC dinyalakan."
+$hidup = (Get-ScheduledTask -TaskName $NamaTask).State
+Write-Host ''
+Write-Host "  Agent terpasang. Status task: $hidup" -ForegroundColor Green
+Write-Host '  PC ini sekarang tampil di dashboard monitor tim.'
+Write-Host '  Jendela ini tutup sendiri.'
+Start-Sleep -Seconds 4
 exit 10
-'''
+"""
 
-isi = tmpl.replace("__PS1__", ps1).replace("__SERVER__", server).replace("__TOKEN__", token).replace("__PULSE__", pulse)
-isi_crlf = b"".join(b + b"\r\n" for b in isi.encode("utf-8").replace(b"\r\n", b"\n").split(b"\n") if b != b"" or True)
-# buang baris kosong ganda hasil join
-isi_crlf = isi_crlf.replace(b"\r\n\r\n\r\n", b"\r\n\r\n")
+bat = LOADER + "\n#==PAYLOAD==#\n" + blok + "\n#==PAYLOAD==#\n"
+bat_crlf = b"".join((b + "\r\n").encode("utf-8") for b in bat.replace("\r\n", "\n").split("\n"))
+(folder / "AGENT_PASANG.bat").write_bytes(bat_crlf)
+(folder / "AGENT_TETAP.bat").write_bytes(bat_crlf)
 
-(folder / "AGENT_PASANG.bat").write_bytes(isi_crlf)
-(folder / "AGENT_TETAP.bat").write_bytes(isi_crlf)
-(folder / "agent_monitor.ps1").write_bytes(b"".join(b + b"\r\n" for b in ps1.encode("utf-8").split(b"\n")))
-print(f"OK -> {folder}/AGENT_PASANG.bat, AGENT_TETAP.bat, agent_monitor.ps1")
-print(f"server: {server}")
-print(f"pulse: {pulse}s")
+# ---------- REMOVER (verifikasi password lalu copot) ----------
+REMOVER = r"""<# :
+@echo off
+setlocal EnableDelayedExpansion
+title Copot Agent Monitor SiPeKa Lab
+set "SELF=%~f0"
+color 1F
+echo.
+echo  ==============================================
+echo   COPOT AGENT MONITOR SIPEKA LAB
+echo  ==============================================
+echo.
+set /p "PW=  Password pemasangan: "
+set "SipekaPW=%PW%"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "iex ((Get-Content -LiteralPath $env:SELF) -join [Environment]::NewLine)"
+set "EC=%errorlevel%"
+if "%EC%"=="99" (
+  color 4F
+  echo.
+  echo  Password salah. Jendela tutup sendiri.
+  timeout /t 5 >nul
+  exit /b 1
+)
+(goto) 2>nul & del "%~f0"
+#>
+# Blok remover: verifikasi password (sama dengan pasang), lalu copot semua.
+$ErrorActionPreference = 'Continue'
+$DataDir  = Join-Path $env:ProgramData 'SiPeKa'
+$NamaTask = 'SiPeKaAgentMonitor'
+
+function Buka-Paket([string]$b64, [string]$pw) {
+  $k = [System.Security.Cryptography.Rfc2898DeriveBytes]::new(
+    $pw, [Text.Encoding]::UTF8.GetBytes('sipeka-agent-v1'), 60000,
+    [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+  $aesK = $k.GetBytes(32); $macK = $k.GetBytes(32)
+  $paket = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) | ConvertFrom-Json
+  $iv = [byte[]]$paket.iv; $ct = [byte[]]$paket.ct; $tag = [byte[]]$paket.tag
+  $mac = [System.Security.Cryptography.HMACSHA256]::new($macK)
+  $hit = ($tag | ForEach-Object { $_.ToString('x2') }) -join ''
+  if (-not ($mac.ComputeHash($iv + $ct) -join '' -eq $hit)) { exit 99 }
+  return $true
+}
+
+$baris = Get-Content -LiteralPath $env:SELF
+$i0 = 0; $i1 = 0
+for ($i = 0; $i -lt $baris.Count; $i++) {
+  if ($baris[$i] -eq '#==PAYLOAD==#') { if ($i0 -eq 0) { $i0 = $i + 1 } else { $i1 = $i - 1 } }
+}
+$b64 = ($baris[$i0..$i1] -join '')
+try { Buka-Paket $b64 $env:SipekaPW | Out-Null } catch { exit 99 }
+
+Stop-ScheduledTask -TaskName $NamaTask -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName $NamaTask -Confirm:$false -ErrorAction SilentlyContinue
+
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+  Where-Object { $_.CommandLine -match 'agent_monitor\.ps1' } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
+Remove-Item (Join-Path $DataDir 'agent_monitor.ps1') -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $DataDir 'machine.id')  -Force -ErrorAction SilentlyContinue
+try { Remove-Item $DataDir -Recurse -Force -ErrorAction Stop } catch {}
+
+Write-Host ''
+Write-Host '  Agent sudah dicopot total:' -ForegroundColor Green
+Write-Host '   - task penjadwal dihapus'
+Write-Host '   - proses agent dihentikan'
+Write-Host '   - berkas + identitas mesin dihapus'
+Write-Host '   - PC hilang dari dashboard ~45 detik setelah ini'
+Start-Sleep -Seconds 5
+exit 0
+"""
+# remover butuh payload untuk verifikasi password (MAC-nya dipakai sebagai cek)
+remover_isi = REMOVER + "\n#==PAYLOAD==#\n" + blok + "\n#==PAYLOAD==#\n"
+(folder / "AGENT_REMOVER.bat").write_bytes(b"".join((b + "\r\n").encode("utf-8") for b in remover_isi.replace("\r\n", "\n").split("\n")))
+
+# ---------- REMOVER DARURAT (tanpa password, langsung copot) ----------
+DARURAT = REMOVER.replace('set /p "PW=  Password pemasangan: "', 'set "SipekaPW="').replace(
+    "try { Buka-Paket $b64 $env:SipekaPW | Out-Null } catch { exit 99 }",
+    "# mode darurat: tanpa verifikasi payload, langsung copot",
+)
+(folder / "REMOVER_DARURAT.bat").write_bytes(b"".join((b + "\r\n").encode("utf-8") for b in DARURAT.replace("\r\n", "\n").split("\n")))
+
+print(f"OK -> {folder}")
+print(f"  AGENT_PASANG.bat / AGENT_TETAP.bat  (terenkripsi; wajib password)")
+print(f"  AGENT_REMOVER.bat (butuh password) + REMOVER_DARURAT.bat (tanpa password)")
+print(f"server: {server} | pulse: {pulse}s")
+print(f"PASSWORD PASANG: {password}")

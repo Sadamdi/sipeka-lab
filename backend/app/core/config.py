@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     ingest_token: str = ""
     admin_token: str = ""
     monitor_token: str = ""
+    admin_user: str = "admin"
+    admin_pw_bcrypt: str = ""  # hash bcrypt password dashboard; kosong = login token saja
 
     @property
     def cors_list(self) -> list[str]:
