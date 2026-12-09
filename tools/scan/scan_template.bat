@@ -15,11 +15,27 @@ if not "%HASIL%"=="10" exit /b
 $server = '__SERVER__'
 $token  = '__TOKEN__'
 $hapus  = '__HAPUS__'
+$matikan = '__MATI__'
 $ErrorActionPreference = 'SilentlyContinue'
+if ($env:SIPEKA_LOG) { Start-Transcript -Path $env:SIPEKA_LOG -Force | Out-Null }
+$admin = $false
+try { $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch {}
+# Hak Administrator dibutuhkan untuk riwayat pemakaian 30 hari (SRUM) dan kesehatan disk SATA.
+# Muncul jendela "Ya/Tidak" Windows. Bila ditolak, skrip tetap jalan dengan data terbatas.
+if (-not $admin -and -not $env:SIPEKA_ELEV) {
+  Write-Host 'Meminta hak Administrator: klik Ya pada jendela yang muncul agar data lengkap...' -ForegroundColor Cyan
+  try {
+    $perintah = "`$env:SIPEKA_ELEV='1'; `$env:SELF='" + ($env:SELF -replace "'", "''") + "'; `$env:SIPEKA_TANPA_MATI='" + $env:SIPEKA_TANPA_MATI + "'; `$env:SIPEKA_LOG='" + $(if ($env:SIPEKA_LOG) { $env:SIPEKA_LOG + '.admin' }) + "'; iex ((Get-Content -LiteralPath `$env:SELF) -join [Environment]::NewLine)"
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($perintah))
+    $proses = Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $enc -Wait -PassThru -ErrorAction Stop
+    Write-Host 'Selesai di jendela Administrator.'
+    exit $proses.ExitCode
+  } catch { Write-Host 'Tidak dijalankan sebagai Administrator, lanjut dengan data terbatas.' -ForegroundColor Yellow }
+}
 function wmi($c) { Get-WmiObject -Class $c }
 
 # Nama lab diambil dari nama berkas: SCAN_LabJaringan.bat -> LabJaringan
-$lab = [IO.Path]::GetFileNameWithoutExtension($env:SELF) -replace '^SCAN[_ -]*(TETAP[_ -]*)?', ''
+$lab = [IO.Path]::GetFileNameWithoutExtension($env:SELF) -replace '^SCAN[_ -]*((TETAP|MATI)[_ -]*)*', ''
 $cs = wmi Win32_ComputerSystem; $bios = wmi Win32_BIOS; $os = wmi Win32_OperatingSystem
 $cpu = @(wmi Win32_Processor)[0]
 $c = Get-WmiObject Win32_LogicalDisk -Filter "DeviceID='C:'"
@@ -41,8 +57,91 @@ if ($ev.Count -gt 1) {
 }
 
 # ---- Kesehatan lanjutan. Sebagian hanya terbaca bila dijalankan sebagai Administrator. ----
-$admin = $false
-try { $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrator') } catch {}
+$kodeSrum = @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public class Srum {
+  const string D = "esent.dll";
+  [DllImport(D, CharSet=CharSet.Unicode)] static extern int JetCreateInstanceW(out IntPtr i, string n);
+  [DllImport(D, CharSet=CharSet.Unicode)] static extern int JetSetSystemParameterW(ref IntPtr i, IntPtr s, uint id, IntPtr l, string sz);
+  [DllImport(D)] static extern int JetInit(ref IntPtr i);
+  [DllImport(D)] static extern int JetTerm(IntPtr i);
+  [DllImport(D, CharSet=CharSet.Unicode)] static extern int JetBeginSessionW(IntPtr i, out IntPtr s, string u, string p);
+  [DllImport(D, CharSet=CharSet.Unicode)] static extern int JetAttachDatabaseW(IntPtr s, string f, uint g);
+  [DllImport(D, CharSet=CharSet.Unicode)] static extern int JetOpenDatabaseW(IntPtr s, string f, string c, out uint d, uint g);
+  [DllImport(D, CharSet=CharSet.Unicode)] static extern int JetOpenTableW(IntPtr s, uint d, string t, IntPtr p, uint pl, uint g, out IntPtr tid);
+  [DllImport(D, CharSet=CharSet.Unicode)] static extern int JetGetTableColumnInfoW(IntPtr s, IntPtr t, string c, ref ColDef d, uint cb, uint lvl);
+  [DllImport(D)] static extern int JetMove(IntPtr s, IntPtr t, int n, uint g);
+  [DllImport(D)] static extern int JetRetrieveColumn(IntPtr s, IntPtr t, uint c, byte[] b, uint cb, out uint a, uint g, IntPtr r);
+  [StructLayout(LayoutKind.Sequential)] public struct ColDef { public uint cb, id, typ; public ushort country, lang, cp, collate; public uint max, grbit; }
+  IntPtr inst, ses; uint dbid; byte[] buf = new byte[8192];
+  public Dictionary<int, double[]> App = new Dictionary<int, double[]>();   // 0 siklus CPU, 1 ms fokus, 2 byte baca, 3 byte tulis
+  public Dictionary<int, string> Nama = new Dictionary<int, string>();
+  public Dictionary<int, double[]> Harian = new Dictionary<int, double[]>(); public Dictionary<int, double[]> Garis = new Dictionary<int, double[]>();
+  public double Awal, MinDalam, Maks, NetKirim, NetTerima, Hari; public int Baris;
+  static void Chk(int r, string w) { if (r < 0) throw new Exception(w + " -> " + r); }
+  public static Srum Baca(string path, double potong) {
+    Srum s = null; Exception last = null;
+    foreach (int page in new int[] { 8192, 4096, 32768 }) {
+      try { s = new Srum(); s.Buka(path, page); break; } catch (Exception e) { last = e; if (s != null) s.Tutup(); s = null; }
+    }
+    if (s == null) throw last;
+    try { s.Isi(potong); } finally { s.Tutup(); }
+    return s;
+  }
+  void Buka(string path, int page) {
+    Chk(JetCreateInstanceW(out inst, "sipeka" + page), "create");
+    JetSetSystemParameterW(ref inst, IntPtr.Zero, 64, (IntPtr)page, null);
+    JetSetSystemParameterW(ref inst, IntPtr.Zero, 34, IntPtr.Zero, "off");
+    string tmp = System.IO.Path.GetTempPath();
+    JetSetSystemParameterW(ref inst, IntPtr.Zero, 0, IntPtr.Zero, tmp); JetSetSystemParameterW(ref inst, IntPtr.Zero, 1, IntPtr.Zero, tmp);
+    Chk(JetInit(ref inst), "init"); Chk(JetBeginSessionW(inst, out ses, null, null), "session");
+    Chk(JetAttachDatabaseW(ses, path, 1), "attach"); Chk(JetOpenDatabaseW(ses, path, null, out dbid, 1), "open");
+  }
+  public void Tutup() { try { if (inst != IntPtr.Zero) JetTerm(inst); } catch {} inst = IntPtr.Zero; }
+  IntPtr Tabel(string n) { IntPtr t; Chk(JetOpenTableW(ses, dbid, n, IntPtr.Zero, 0, 4, out t), "tabel " + n); return t; }
+  uint Kol(IntPtr t, string n) { var d = new ColDef(); d.cb = (uint)Marshal.SizeOf(typeof(ColDef)); Chk(JetGetTableColumnInfoW(ses, t, n, ref d, d.cb, 0), "kolom " + n); return d.id; }
+  double Angka(IntPtr t, uint c) {
+    uint a; int r = JetRetrieveColumn(ses, t, c, buf, 16, out a, 0, IntPtr.Zero);
+    if (r < 0 || a == 0) return 0;
+    if (a == 1) return buf[0]; if (a == 2) return BitConverter.ToUInt16(buf, 0); if (a == 4) return BitConverter.ToUInt32(buf, 0);
+    return (double)BitConverter.ToUInt64(buf, 0);
+  }
+  double Waktu(IntPtr t, uint c) { uint a; int r = JetRetrieveColumn(ses, t, c, buf, 16, out a, 0, IntPtr.Zero); return (r < 0 || a < 8) ? 0 : BitConverter.ToDouble(buf, 0); }
+  void Isi(double potong) {
+    IntPtr m = Tabel("SruDbIdMapTable"); uint cT = Kol(m, "IdType"), cI = Kol(m, "IdIndex"), cB = Kol(m, "IdBlob");
+    for (int r = JetMove(ses, m, int.MinValue, 0); r >= 0; r = JetMove(ses, m, 1, 0)) {
+      if ((int)Angka(m, cT) != 0) continue; uint a; JetRetrieveColumn(ses, m, cB, buf, (uint)buf.Length, out a, 0, IntPtr.Zero);
+      if (a > buf.Length) a = (uint)buf.Length; string n = Encoding.Unicode.GetString(buf, 0, (int)a).TrimEnd('\0');
+      if (n.StartsWith("!!")) { int e = n.IndexOf((char)33, 2); if (e > 2) n = n.Substring(2, e - 2); }
+      else { int k = n.LastIndexOf((char)92); if (k >= 0 && k < n.Length - 1) n = n.Substring(k + 1); }
+      Nama[(int)Angka(m, cI)] = n;
+    }
+    IntPtr t = Tabel("{D10CA2FE-6FCF-4F6D-848E-B2E99266FA89}");
+    uint kT = Kol(t, "TimeStamp"), kA = Kol(t, "AppId"), kF = Kol(t, "ForegroundCycleTime"), kB = Kol(t, "BackgroundCycleTime"), kC = Kol(t, "FaceTime"),
+         kRf = Kol(t, "ForegroundBytesRead"), kWf = Kol(t, "ForegroundBytesWritten"), kRb = Kol(t, "BackgroundBytesRead"), kWb = Kol(t, "BackgroundBytesWritten");
+    var hari = new HashSet<int>(); MinDalam = double.MaxValue;
+    for (int r = JetMove(ses, t, int.MinValue, 0); r >= 0; r = JetMove(ses, t, 1, 0)) {
+      double ts = Waktu(t, kT); if (ts <= 0) continue; if (Awal == 0 || ts < Awal) Awal = ts; if (ts > Maks) Maks = ts;
+      if (ts < potong) continue; Baris++; if (ts < MinDalam) MinDalam = ts; hari.Add((int)ts); double[] hh; if (!Harian.TryGetValue((int)ts, out hh)) { hh = new double[4]; Harian[(int)ts] = hh; }
+      int id = (int)Angka(t, kA); double[] v; if (!App.TryGetValue(id, out v)) { v = new double[4]; App[id] = v; }
+      v[0] += Angka(t, kF) + Angka(t, kB); v[1] += Angka(t, kC); v[2] += Angka(t, kRf) + Angka(t, kRb); v[3] += Angka(t, kWf) + Angka(t, kWb);
+      hh[0] += Angka(t, kF) + Angka(t, kB); hh[1] += Angka(t, kRf) + Angka(t, kRb); hh[2] += Angka(t, kWf) + Angka(t, kWb);
+    }
+    Hari = hari.Count;
+    IntPtr g = Tabel("{5C8CF1C7-7257-4F13-B223-970EF5939312}"); uint gT = Kol(g, "TimeStamp"), gA = Kol(g, "AppId"), gD = Kol(g, "DurationMS"), gS = Kol(g, "SpanMS");
+    for (int r = JetMove(ses, g, int.MinValue, 0); r >= 0; r = JetMove(ses, g, 1, 0)) {
+      double ts = Waktu(g, gT); if (ts < potong) continue;
+      int id = (int)Angka(g, gA); double[] v; if (!Garis.TryGetValue(id, out v)) { v = new double[2]; Garis[id] = v; }
+      v[0] += Angka(g, gD); v[1] += Angka(g, gS);
+    }
+    IntPtr n2 = Tabel("{973F5D5C-1D90-4944-BE8E-24B94231A174}"); uint nT = Kol(n2, "TimeStamp"), nS = Kol(n2, "BytesSent"), nR = Kol(n2, "BytesRecvd");
+    for (int r = JetMove(ses, n2, int.MinValue, 0); r >= 0; r = JetMove(ses, n2, 1, 0)) {
+      double tn = Waktu(n2, nT); if (tn < potong) continue; double kr = Angka(n2, nS), tr = Angka(n2, nR); NetKirim += kr; NetTerima += tr;
+      double[] hn; if (!Harian.TryGetValue((int)tn, out hn)) { hn = new double[4]; Harian[(int)tn] = hn; } hn[3] += kr + tr;
+    }
+  }
+}
+'@
 $kode = @"
 using System; using System.Runtime.InteropServices;
 public static class Nvme {
@@ -117,11 +216,77 @@ $modul = @(wmi Win32_PhysicalMemory | ForEach-Object { '{0}GB {1}MHz' -f [math]:
 $gpu = @(wmi Win32_VideoController | ForEach-Object { $_.Name })
 $volume = @(Get-WmiObject Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { '{0} sisa {1}/{2}GB' -f $_.DeviceID, [math]::Round($_.FreeSpace/1GB), [math]::Round($_.Size/1GB) })
 
-# ---- Beban saat dipindai: sampel 20 detik (CPU, RAM, disk, GPU) dan aplikasi yang paling berat ----
+# ---- Riwayat pemakaian 30 hari per aplikasi (SRUM Windows). Hanya bila Administrator. ----
+$srumStatus = 'butuh administrator'; $srumHari = ''; $srumSejak = ''; $srumApp = ''; $srumCpu = ''; $srumDisk = ''
+$srumBaca = ''; $srumTulis = ''; $srumNet = ''; $srumIndeks = ''; $srumSemua = ''; $srumHarian = ''
+if ($admin) {
+  $tmpSrum = Join-Path $env:TEMP 'sipeka_srum'
+  try {
+    Write-Host 'Membaca riwayat pemakaian 30 hari (SRUM)...'
+    New-Item -ItemType Directory -Path $tmpSrum -Force | Out-Null
+    # Database SRUM dikunci layanan DPS. DPS dihentikan beberapa detik agar salinannya bersih,
+    # lalu langsung dinyalakan lagi (otomatis, aman).
+    $dps = Get-Service DPS; $dpsJalan = ($dps.Status -eq 'Running')
+    try {
+      if ($dpsJalan) { Stop-Service DPS -Force -ErrorAction Stop; $dps.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30)) }
+      $oe = esentutl.exe /y "$env:SystemRoot\System32\sru\SRUDB.dat" /d "$tmpSrum\SRUDB.dat" /o 2>&1 | Out-String
+    } finally { if ($dpsJalan) { Start-Service DPS -ErrorAction SilentlyContinue } }
+    if (-not (Test-Path "$tmpSrum\SRUDB.dat")) { throw ('salinan SRUDB gagal: ' + (($oe -replace '\s+', ' ').Trim())) }
+    $hd = (esentutl.exe /mh "$tmpSrum\SRUDB.dat" 2>&1 | Select-String 'State' | Out-String) -replace '\s+', ' '
+    Add-Type -TypeDefinition $kodeSrum -ErrorAction Stop
+    $sr = [Srum]::Baca("$tmpSrum\SRUDB.dat", (Get-Date).AddDays(-30).ToOADate())
+    $hr = [math]::Max($sr.Hari, 1)
+    $nm = { param($id) $x = $sr.Nama[[int]$id]; if ($x) { $x } else { "app$id" } }
+    $srumHari = $sr.Hari; $srumSejak = [DateTime]::FromOADate($sr.Awal).ToString('yyyy-MM-dd')
+    $srumApp = (@($sr.Garis.GetEnumerator() | Sort-Object { $_.Value[0] } -Descending | Select-Object -First 8 |
+      ForEach-Object { '{0} {1} jam ({2} jam/hari)' -f (& $nm $_.Key), [math]::Round($_.Value[0]/3600000), [math]::Round($_.Value[0]/3600000/$hr, 1) }) -join '; ')
+    $totC = 0; $totR = 0; $totW = 0
+    foreach ($v in $sr.App.Values) { $totC += $v[0]; $totR += $v[2]; $totW += $v[3] }
+    if ($totC -gt 0) {
+      $srumCpu = (@($sr.App.GetEnumerator() | Sort-Object { $_.Value[0] } -Descending | Select-Object -First 5 |
+        ForEach-Object { '{0} {1}%' -f (& $nm $_.Key), [math]::Round(100 * $_.Value[0] / $totC) }) -join '; ')
+      $kap = [double]$cs.NumberOfLogicalProcessors * [double]$cpu.MaxClockSpeed * 1e6 * 86400 * $hr
+      if ($kap -gt 0) { $srumIndeks = [math]::Round(100 * $totC / $kap, 1) }
+    }
+    $srumDisk = (@($sr.App.GetEnumerator() | Sort-Object { $_.Value[2] + $_.Value[3] } -Descending | Select-Object -First 5 |
+      ForEach-Object { '{0} {1}GB' -f (& $nm $_.Key), [math]::Round(($_.Value[2] + $_.Value[3]) / 1e9) }) -join '; ')
+    $srumBaca = [math]::Round($totR / 1e9 / $hr, 1); $srumTulis = [math]::Round($totW / 1e9 / $hr, 1)
+    $srumNet = [math]::Round(($sr.NetKirim + $sr.NetTerima) / 1e9 / $hr, 1)
+    $semua = New-Object System.Collections.Generic.List[string]
+    foreach ($id in @($sr.App.Keys + $sr.Garis.Keys | Sort-Object -Unique)) {
+      $a = $sr.App[$id]; $g = $sr.Garis[$id]; if (-not $a) { $a = @(0, 0, 0, 0) }; if (-not $g) { $g = @(0, 0) }
+      $semua.Add(('{0}|{1}|{2}|{3}|{4}' -f ((& $nm $id) -replace '[|\r\n]', '_'), [math]::Round($g[0] / 3600000, 2), [math]::Round($a[0] / 1e9), [math]::Round($a[2] / 1e6), [math]::Round($a[3] / 1e6)))
+    }
+    $srumSemua = $semua -join "`n"
+    $srumHarian = (@($sr.Harian.GetEnumerator() | Sort-Object Key | ForEach-Object { '{0}|{1}|{2}|{3}|{4}' -f [DateTime]::FromOADate($_.Key).ToString('yyyy-MM-dd'), [math]::Round($_.Value[0] / 1e9), [math]::Round($_.Value[1] / 1e6), [math]::Round($_.Value[2] / 1e6), [math]::Round($_.Value[3] / 1e6) }) -join "`n")
+    $srumStatus = 'ok'
+  } catch { $srumStatus = 'gagal: ' + $_.Exception.Message + ' | ' + $hd }
+  finally { Remove-Item $tmpSrum -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# ---- Atribut SMART disk SATA/HDD (hanya Administrator): sektor rusak dan jam nyala ----
+$hddRealokasi = $null; $hddPending = $null; $hddJam = $null
+if ($admin) {
+  foreach ($w in @(Get-WmiObject -Namespace root\wmi -Class MSStorageDriver_FailurePredictData)) {
+    $vs = $w.VendorSpecific
+    for ($o = 2; $o + 11 -lt 362; $o += 12) {
+      $id = $vs[$o]; if ($id -eq 0) { continue }
+      $mentah = [BitConverter]::ToUInt32($vs, $o + 5)
+      if ($id -eq 5) { $hddRealokasi = [double]$hddRealokasi + $mentah }
+      if ($id -eq 197 -or $id -eq 198) { $hddPending = [double]$hddPending + $mentah }
+      if ($id -eq 9) { $hddJam = [math]::Max([double]$hddJam, $mentah) }
+    }
+  }
+}
+$suhuZona = $null
+if ($admin) { $z = @(Get-WmiObject -Namespace root\wmi -Class MSAcpi_ThermalZoneTemperature | ForEach-Object { [math]::Round($_.CurrentTemperature / 10 - 273.15) }); if ($z.Count) { $suhuZona = ($z | Measure-Object -Maximum).Maximum } }
+
+# ---- Beban saat dipindai. Bila SRUM terbaca (Administrator) cukup 1 cuplikan instan, karena beban
+# 30 hari sudah ada di SRUM. Tanpa Administrator: sampel 5 detik. ----
 $sCpu = @(); $sRam = @(); $sDisk = @(); $sGpu = @(); $procCpu = @{}; $procRam = @{}
 $inti = [math]::Max(1, [int]$cs.NumberOfLogicalProcessors)
-Write-Host 'Mengukur beban selama 20 detik...'
-for ($i = 0; $i -lt 10; $i++) {
+$putaran = 1; if ($srumStatus -ne 'ok') { $putaran = 5; Write-Host 'Mengukur beban 5 detik...' }
+for ($i = 0; $i -lt $putaran; $i++) {
   $sCpu += (Get-WmiObject Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime
   $o = Get-WmiObject Win32_OperatingSystem
   $sRam += [math]::Round(100 * ($o.TotalVisibleMemorySize - $o.FreePhysicalMemory) / $o.TotalVisibleMemorySize)
@@ -133,11 +298,11 @@ for ($i = 0; $i -lt 10; $i++) {
     $procCpu[$nm] = [double]$procCpu[$nm] + $pr.PercentProcessorTime / $inti
     $procRam[$nm] = [double]$procRam[$nm] + $pr.WorkingSetPrivate / 1MB
   }
-  Start-Sleep -Seconds 2
+  if ($putaran -gt 1) { Start-Sleep -Seconds 1 }
 }
 function rata($a) { if ($a.Count) { [math]::Round(($a | Measure-Object -Average).Average, 1) } }
-$topCpu = @($procCpu.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 5 | ForEach-Object { '{0} {1}%' -f $_.Name, [math]::Round($_.Value / 10, 1) })
-$topRam = @($procRam.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 5 | ForEach-Object { '{0} {1}MB' -f $_.Name, [math]::Round($_.Value / 10) })
+$topCpu = @($procCpu.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 5 | ForEach-Object { '{0} {1}%' -f $_.Name, [math]::Round($_.Value / $putaran, 1) })
+$topRam = @($procRam.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 5 | ForEach-Object { '{0} {1}MB' -f $_.Name, [math]::Round($_.Value / $putaran) })
 
 # ---- Aplikasi yang sering dipakai (riwayat UserAssist profil yang menjalankan skrip ini) ----
 function rot13($t) { -join ($t.ToCharArray() | ForEach-Object { $c = [int]$_
@@ -162,6 +327,7 @@ $boot30 = hitung @{LogName='System'; ProviderName='Microsoft-Windows-Kernel-Gene
 $mac = ''; if ($net.Count) { $mac = $net[0].MACAddress }
 $uuid = (wmi Win32_ComputerSystemProduct).UUID
 
+
 $d = @{
   jam_nyala_minggu = $jam
   disk_smart = ($smart -join '; '); ssd_sehat_persen = (minimal $sehat); disk_jam_nyala = (maksimal $jamDisk)
@@ -174,6 +340,9 @@ $d = @{
   beban_ram_persen = (rata $sRam); beban_disk_persen = (rata $sDisk); beban_gpu_persen = (rata $sGpu)
   app_top_cpu = ($topCpu -join '; '); app_top_ram = ($topRam -join '; '); app_sering_dipakai = ($aplSering -join '; ')
   boot_30_hari = $boot30; mac = $mac; uuid = $uuid
+  srum_status = $srumStatus; srum_hari_data = $srumHari; srum_sejak = $srumSejak; srum_app_aktif = $srumApp; srum_app_cpu = $srumCpu
+  srum_app_disk = $srumDisk; srum_disk_baca_gb_hari = $srumBaca; srum_disk_tulis_gb_hari = $srumTulis; srum_net_gb_hari = $srumNet
+  srum_beban_cpu_indeks = $srumIndeks; hdd_sektor_realokasi = $hddRealokasi; hdd_sektor_pending = $hddPending; hdd_jam_nyala = $hddJam; suhu_zona_c = $suhuZona
   hak_admin = $(if ($admin) { 'ya' } else { 'tidak' })
   lab = $lab; nama_komputer = $env:COMPUTERNAME; merek = $cs.Manufacturer; model = $cs.Model
   nomor_seri = $bios.SerialNumber; cpu = "$($cpu.Name)".Trim(); ram_gb = [math]::Round($cs.TotalPhysicalMemory/1GB)
@@ -183,8 +352,10 @@ $d = @{
   monitor = @(wmi Win32_DesktopMonitor).Count; keyboard = @(wmi Win32_Keyboard).Count; mouse = @(wmi Win32_PointingDevice).Count
   perangkat_error = ($bad -join '; '); uptime_jam = [math]::Round(((Get-Date) - $boot).TotalHours); crash_30_hari = $crash
 }
+$d['srum_semua_app'] = $srumSemua; $d['srum_harian'] = $srumHarian
 Write-Host 'Data yang dikirim:'
-$d.GetEnumerator() | Sort-Object Name | ForEach-Object { Write-Host ('  {0,-16} {1}' -f $_.Name, $_.Value) }
+$d.GetEnumerator() | Where-Object { $_.Name -notin 'srum_semua_app', 'srum_harian' } | Sort-Object Name | ForEach-Object { Write-Host ('  {0,-16} {1}' -f $_.Name, $_.Value) }
+if ($srumSemua) { Write-Host ('  srum_semua_app   {0} aplikasi, srum_harian {1} hari' -f ($srumSemua -split "`n").Count, ($srumHarian -split "`n").Count) }
 
 try { [Net.ServicePointManager]::SecurityProtocol = 3072 } catch {}
 function kirim($data) {
@@ -207,8 +378,8 @@ if (Test-Path $cadangan) {
   if ($sisa -eq 0) { Remove-Item $cadangan -Force; Write-Host 'Cadangan lama terkirim dan dihapus.' }
 }
 
-$aman = $false
-if (kirim $d) { $aman = $true; Write-Host "`nTERKIRIM." -ForegroundColor Green }
+$aman = $false; $terkirim = $false
+if (kirim $d) { $aman = $true; $terkirim = $true; Write-Host "`nTERKIRIM." -ForegroundColor Green }
 else {
   $kolom = @($d.Keys | Sort-Object)
   $isi = @(New-Object PSObject -Property $d | Select-Object $kolom | ConvertTo-Csv -NoTypeInformation)
@@ -220,6 +391,12 @@ else {
   } catch { Write-Host "`nGAGAL kirim dan GAGAL menyimpan cadangan. Skrip tidak dihapus." -ForegroundColor Red }
 }
 
+if ($terkirim -and $env:SIPEKA_TANPA_MATI -ne '1' -and $matikan -eq '1') {
+  Write-Host 'Data terkirim. Komputer akan MATI dalam 60 detik. Batalkan: ketik  shutdown /a' -ForegroundColor Yellow
+  shutdown.exe /s /t 60 /c 'SiPeKa Lab: data terkirim, komputer dimatikan. Batalkan dengan: shutdown /a'
+  if ($LASTEXITCODE -ne 0) { Write-Host 'Perintah mematikan komputer gagal, matikan manual.' -ForegroundColor Red }
+}
+if ($env:SIPEKA_ELEV) { Start-Sleep -Seconds 12 }
 if ($aman -and $hapus -eq '1') {
   Write-Host 'Skrip ini akan dihapus dari komputer ini.'
   exit 10

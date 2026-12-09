@@ -5,12 +5,12 @@ import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.session import get_db
-from app.models.scan import FIELDS, ScanPerangkat
+from app.models.scan import FIELDS, ScanApp, ScanHarian, ScanPerangkat
 from app.services.usulan_scan import KOLOM, usulan
 
 router = APIRouter(tags=["scan"])
@@ -48,6 +48,33 @@ def _beda_perangkat(row: ScanPerangkat, d: dict[str, str]) -> bool:
         bool(row.cpu and d["cpu"] and row.cpu != d["cpu"])
 
 
+def _angka(v: str) -> float:
+    try:
+        return float(v)
+    except ValueError:
+        return 0.0
+
+
+def _simpan_riwayat(db: Session, pid: int, semua: str, harian: str) -> None:
+    """Ganti seluruh catatan aplikasi dan harian komputer ini bila pindai membawa data SRUM."""
+    if not semua and not harian:
+        return  # pindai tanpa Administrator: jangan hapus riwayat dari pindai sebelumnya
+    db.execute(delete(ScanApp).where(ScanApp.perangkat_id == pid))
+    db.execute(delete(ScanHarian).where(ScanHarian.perangkat_id == pid))
+    for baris in semua[:1_000_000].splitlines():
+        p = baris.split("|")
+        if len(p) == 5 and p[0]:
+            db.add(ScanApp(perangkat_id=pid, nama=p[0][:200], jam_aktif=_angka(p[1]),
+                           cpu_giga_siklus=_angka(p[2]), baca_mb=_angka(p[3]),
+                           tulis_mb=_angka(p[4])))
+    for baris in harian[:100_000].splitlines():
+        p = baris.split("|")
+        if len(p) == 5:
+            db.add(ScanHarian(perangkat_id=pid, tanggal=p[0][:10], cpu_giga_siklus=_angka(p[1]),
+                              baca_mb=_angka(p[2]), tulis_mb=_angka(p[3]),
+                              jaringan_mb=_angka(p[4])))
+
+
 @router.post("/scan")
 async def terima(request: Request, db: Session = Depends(get_db)) -> dict:
     form = await request.form()
@@ -71,6 +98,9 @@ async def terima(request: Request, db: Session = Depends(get_db)) -> dict:
         status = status if status != "diperbarui" else "baru"
     for k, v in data.items():
         setattr(row, k, v)
+    db.flush()
+    _simpan_riwayat(db, row.id, str(form.get("srum_semua_app", "")),
+                    str(form.get("srum_harian", "")))
     db.commit()
     return {"status": status, "id": row.id}
 
@@ -85,3 +115,35 @@ def unduh(token: str, db: Session = Depends(get_db)) -> str:
         data = {f: getattr(r, f) for f in FIELDS}
         w.writerow([r.waktu, *map(_aman, data.values()), *map(_aman, usulan(data, r.waktu.year))])
     return out.getvalue()
+
+
+def _csv(kolom: list[str], baris: list[list[object]]) -> str:
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(kolom)
+    for b in baris:
+        w.writerow([_aman(x) for x in b])
+    return out.getvalue()
+
+
+@router.get("/scan_app.csv", response_class=PlainTextResponse)
+def unduh_app(token: str, db: Session = Depends(get_db)) -> str:
+    _cek(token, get_settings().admin_token)
+    q = select(ScanPerangkat.nama_komputer, ScanPerangkat.lab, ScanApp.nama, ScanApp.jam_aktif,
+               ScanApp.cpu_giga_siklus, ScanApp.baca_mb, ScanApp.tulis_mb).join(
+        ScanApp, ScanApp.perangkat_id == ScanPerangkat.id).order_by(
+        ScanPerangkat.nama_komputer, ScanApp.jam_aktif.desc())
+    return _csv(["nama_komputer", "lab", "aplikasi", "jam_aktif_30_hari", "cpu_giga_siklus",
+                 "disk_baca_mb", "disk_tulis_mb"], [list(r) for r in db.execute(q)])
+
+
+@router.get("/scan_harian.csv", response_class=PlainTextResponse)
+def unduh_harian(token: str, db: Session = Depends(get_db)) -> str:
+    _cek(token, get_settings().admin_token)
+    q = select(ScanPerangkat.nama_komputer, ScanPerangkat.lab, ScanHarian.tanggal,
+               ScanHarian.cpu_giga_siklus, ScanHarian.baca_mb, ScanHarian.tulis_mb,
+               ScanHarian.jaringan_mb).join(
+        ScanHarian, ScanHarian.perangkat_id == ScanPerangkat.id).order_by(
+        ScanPerangkat.nama_komputer, ScanHarian.tanggal)
+    return _csv(["nama_komputer", "lab", "tanggal", "cpu_giga_siklus", "disk_baca_mb",
+                 "disk_tulis_mb", "jaringan_mb"], [list(r) for r in db.execute(q)])

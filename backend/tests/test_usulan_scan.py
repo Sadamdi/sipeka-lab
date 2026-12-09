@@ -21,4 +21,4 @@ def test_firmware_bawaan_bukan_kerusakan():
 
 def test_biaya_dari_harga_pasar_bila_ssd_rusak():
     r = usulan({"ssd_sehat_persen": "30"}, 2026)
-    assert r[5] == 400000 and r[6] == 3 and "SSD" in r[7]
+    assert r[5] == 710000 and r[6] == 3 and "jasa" in r[7]

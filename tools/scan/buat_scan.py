@@ -1,7 +1,8 @@
 """Buat dua pemindai (CRLF) dari templat. Token diambil dari backend/.env.
 
 Pakai: python tools/scan/buat_scan.py <url_api_scan> <folder_keluaran> [NamaLab]
-Hasil: SCAN_<Lab>.bat (menghapus diri) dan SCAN_TETAP_<Lab>.bat (tidak).
+Hasil 4 berkas: SCAN_<Lab> (hapus diri), SCAN_TETAP_<Lab>, SCAN_MATI_<Lab> (hapus diri
++ komputer dimatikan setelah data terkirim), SCAN_TETAP_MATI_<Lab>.
 """
 import sys
 from pathlib import Path
@@ -16,5 +17,7 @@ isi = isi.replace(b"__TOKEN__", env["INGEST_TOKEN"].encode())
 folder = Path(sys.argv[2])
 folder.mkdir(parents=True, exist_ok=True)
 lab = sys.argv[3] if len(sys.argv) > 3 else "Lab"
-for nama, hapus in ((f"SCAN_{lab}.bat", b"1"), (f"SCAN_TETAP_{lab}.bat", b"0")):
-    (folder / nama).write_bytes(isi.replace(b"__HAPUS__", hapus))
+VARIAN = ((f"SCAN_{lab}.bat", b"1", b"0"), (f"SCAN_TETAP_{lab}.bat", b"0", b"0"),
+          (f"SCAN_MATI_{lab}.bat", b"1", b"1"), (f"SCAN_TETAP_MATI_{lab}.bat", b"0", b"1"))
+for nama, hapus, mati in VARIAN:
+    (folder / nama).write_bytes(isi.replace(b"__HAPUS__", hapus).replace(b"__MATI__", mati))

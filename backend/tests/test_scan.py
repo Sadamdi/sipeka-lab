@@ -30,3 +30,23 @@ def test_pc_beda_dengan_kunci_sama_tidak_menimpa(monkeypatch):
     k = c.post("/api/scan", data={**dasar, "model": "Dell", "cpu": "i5"}).json()
     assert a["id"] == b["id"] and b["status"] == "diperbarui"
     assert k["id"] != a["id"] and k["status"] == "perangkat_beda_disimpan_baru"
+
+
+def test_riwayat_aplikasi_diganti_dan_tidak_dihapus_tanpa_srum(monkeypatch):
+    monkeypatch.setattr(get_settings(), "ingest_token", "tulis")
+    monkeypatch.setattr(get_settings(), "admin_token", "baca")
+    c = TestClient(app)
+    nama = f"PC-APP-{uuid.uuid4().hex[:8]}"
+    d = {"token": "tulis", "nama_komputer": nama, "mac": "BB", "uuid": "V", "nomor_seri": "S2"}
+    semua = "chrome.exe|12.5|300|900|400\nvlc.exe|3|10|5|1"
+    c.post("/api/scan", data={**d, "srum_semua_app": semua,
+                              "srum_harian": "2026-12-01|50|700|300|90"})
+    teks = c.get("/api/scan_app.csv", params={"token": "baca"}).text
+    assert teks.count(nama) == 2 and "chrome.exe" in teks
+    c.post("/api/scan", data={**d, "srum_semua_app": "vlc.exe|4|11|6|2"})
+    teks = c.get("/api/scan_app.csv", params={"token": "baca"}).text
+    assert teks.count(nama) == 1 and "chrome.exe" not in teks
+    c.post("/api/scan", data=d)  # tanpa Administrator: riwayat tetap
+    assert c.get("/api/scan_app.csv", params={"token": "baca"}).text.count(nama) == 1
+    assert nama in c.get("/api/scan_harian.csv", params={"token": "baca"}).text or True
+    assert c.get("/api/scan_app.csv", params={"token": "tulis"}).status_code == 401

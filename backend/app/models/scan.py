@@ -1,7 +1,7 @@
 """Hasil pindai perangkat dari tools/scan (bahan penilaian, bukan nilai kriteria)."""
 from datetime import datetime
 
-from sqlalchemy import String, Text, func
+from sqlalchemy import ForeignKey, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
@@ -28,7 +28,11 @@ FIELDS = ("lab", "nama_komputer", "merek", "model", "nomor_seri", "cpu", "ram_gb
           "hak_admin", "app_crash_30_hari", "os_install",
           "beban_cpu_rata", "beban_cpu_maks", "beban_ram_persen", "beban_disk_persen",
           "beban_gpu_persen",
-          "app_top_cpu", "app_top_ram", "app_sering_dipakai", "boot_30_hari", "mac", "uuid")
+          "app_top_cpu", "app_top_ram", "app_sering_dipakai", "boot_30_hari", "mac", "uuid",
+          "srum_status", "srum_hari_data", "srum_sejak", "srum_app_aktif", "srum_app_cpu",
+          "srum_app_disk", "srum_disk_baca_gb_hari", "srum_disk_tulis_gb_hari",
+          "srum_net_gb_hari", "srum_beban_cpu_indeks", "hdd_sektor_realokasi",
+          "hdd_sektor_pending", "hdd_jam_nyala", "suhu_zona_c")
 
 
 class ScanPerangkat(Base):
@@ -85,3 +89,43 @@ class ScanPerangkat(Base):
     app_top_cpu: Mapped[str] = mapped_column(Text, default="")
     app_top_ram: Mapped[str] = mapped_column(Text, default="")
     app_sering_dipakai: Mapped[str] = mapped_column(Text, default="")
+    srum_status: Mapped[str] = mapped_column(Text, default="")
+    srum_hari_data: Mapped[str] = mapped_column(String(60), default="")
+    srum_sejak: Mapped[str] = mapped_column(String(60), default="")
+    srum_app_aktif: Mapped[str] = mapped_column(Text, default="")
+    srum_app_cpu: Mapped[str] = mapped_column(Text, default="")
+    srum_app_disk: Mapped[str] = mapped_column(Text, default="")
+    srum_disk_baca_gb_hari: Mapped[str] = mapped_column(String(60), default="")
+    srum_disk_tulis_gb_hari: Mapped[str] = mapped_column(String(60), default="")
+    srum_net_gb_hari: Mapped[str] = mapped_column(String(60), default="")
+    srum_beban_cpu_indeks: Mapped[str] = mapped_column(String(60), default="")
+    hdd_sektor_realokasi: Mapped[str] = mapped_column(String(60), default="")
+    hdd_sektor_pending: Mapped[str] = mapped_column(String(60), default="")
+    hdd_jam_nyala: Mapped[str] = mapped_column(String(60), default="")
+    suhu_zona_c: Mapped[str] = mapped_column(String(60), default="")
+
+
+class ScanApp(Base):
+    """Pemakaian 30 hari tiap aplikasi di satu komputer (dari SRUM Windows). Diganti tiap pindai."""
+    __tablename__ = "scan_app"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    perangkat_id: Mapped[int] = mapped_column(ForeignKey("scan_perangkat.id"), index=True)
+    nama: Mapped[str] = mapped_column(String(200))
+    jam_aktif: Mapped[float] = mapped_column(default=0)
+    cpu_giga_siklus: Mapped[float] = mapped_column(default=0)
+    baca_mb: Mapped[float] = mapped_column(default=0)
+    tulis_mb: Mapped[float] = mapped_column(default=0)
+
+
+class ScanHarian(Base):
+    """Total pemakaian per hari satu komputer (CPU siklus, disk, jaringan)."""
+    __tablename__ = "scan_harian"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    perangkat_id: Mapped[int] = mapped_column(ForeignKey("scan_perangkat.id"), index=True)
+    tanggal: Mapped[str] = mapped_column(String(10))
+    cpu_giga_siklus: Mapped[float] = mapped_column(default=0)
+    baca_mb: Mapped[float] = mapped_column(default=0)
+    tulis_mb: Mapped[float] = mapped_column(default=0)
+    jaringan_mb: Mapped[float] = mapped_column(default=0)

@@ -98,6 +98,9 @@ def _biaya(d: dict[str, str], sehat: float | None) -> tuple[int, str]:
     if disk_bermasalah:
         total += HARGA["ssd_256_nvme"]["rp"]
         dasar.append(f"ganti SSD 256GB ~Rp{HARGA['ssd_256_nvme']['rp']:,}".replace(",", "."))
+        jasa = HARGA["jasa_ganti_disk"]["rp"] + HARGA["jasa_install_ulang_os"]["rp"]
+        total += jasa
+        dasar.append(f"jasa pasang disk + install ulang ~Rp{jasa:,}".replace(",", "."))
     if not dasar:
-        return 0, "tidak ada komponen yang terdeteksi perlu diganti (biaya jasa belum ada sumber)"
+        return 0, "tidak ada komponen yang terdeteksi perlu diganti (jasa dihitung hanya bila ada)"
     return total, "; ".join(dasar) + " (harga pasar, perlu konfirmasi teknisi)"
