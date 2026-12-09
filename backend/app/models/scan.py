@@ -25,7 +25,7 @@ FIELDS = ("lab", "nama_komputer", "merek", "model", "nomor_seri", "cpu", "ram_gb
           "gpu",
           "volume",
           "inti_cpu",
-          "hak_admin")
+          "hak_admin", "app_crash_30_hari", "os_install")
 
 
 class ScanPerangkat(Base):
@@ -69,3 +69,5 @@ class ScanPerangkat(Base):
     volume: Mapped[str] = mapped_column(Text, default="")
     inti_cpu: Mapped[str] = mapped_column(String(20), default="")
     hak_admin: Mapped[str] = mapped_column(String(20), default="")
+    app_crash_30_hari: Mapped[str] = mapped_column(String(20), default="")
+    os_install: Mapped[str] = mapped_column(String(20), default="")

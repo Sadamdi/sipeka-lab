@@ -110,6 +110,7 @@ $sejak = (Get-Date).AddDays(-30)
 function hitung($f) { @(Get-WinEvent -FilterHashtable $f -MaxEvents 200).Count }
 $bsod = hitung @{LogName='System'; ProviderName='Microsoft-Windows-WER-SystemErrorReporting'; Id=1001; StartTime=$sejak}
 $whea = hitung @{LogName='System'; ProviderName='Microsoft-Windows-WHEA-Logger'; Level=1,2,3; StartTime=$sejak}
+$appCrash = hitung @{LogName='Application'; ProviderName='Application Error'; Id=1000; StartTime=$sejak}
 $errDisk = hitung @{LogName='System'; ProviderName='disk'; Id=7,51,52,153; StartTime=$sejak}
 $modul = @(wmi Win32_PhysicalMemory | ForEach-Object { '{0}GB {1}MHz' -f [math]::Round($_.Capacity/1GB), $_.Speed })
 $gpu = @(wmi Win32_VideoController | ForEach-Object { $_.Name })
@@ -121,6 +122,7 @@ $d = @{
   disk_suhu_c = (maksimal $suhu); disk_tulis_tb = (maksimal $tulis); disk_error_media = $errMedia
   baterai_sehat_persen = $bat; baterai_siklus = $siklus; bsod_30_hari = $bsod; whea_30_hari = $whea
   disk_event_30_hari = $errDisk; ram_modul = ($modul -join '; '); gpu = ($gpu -join '; ')
+  app_crash_30_hari = $appCrash; os_install = $(if ($os.InstallDate) { ("$($os.InstallDate)").Substring(0,8) })
   volume = ($volume -join '; '); inti_cpu = $cpu.NumberOfCores
   hak_admin = $(if ($admin) { 'ya' } else { 'tidak' })
   lab = $lab; nama_komputer = $env:COMPUTERNAME; merek = $cs.Manufacturer; model = $cs.Model

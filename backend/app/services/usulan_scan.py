@@ -43,7 +43,8 @@ def usulan(d: dict[str, str], tahun_pindai: int) -> list[object]:
     for kunci, teks, nilai in (("disk_error_media", "error media disk", 4),
                                ("disk_event_30_hari", "error disk di log", 3),
                                ("whea_30_hari", "error hardware (WHEA)", 3),
-                               ("bsod_30_hari", "layar biru", 3)):
+                               ("bsod_30_hari", "layar biru", 3),
+                               ("app_crash_30_hari", "aplikasi crash", 2)):
         jumlah = _angka(d.get(kunci, "")) or 0
         if jumlah:
             gejala.append(f"{teks}: {jumlah:.0f}")
