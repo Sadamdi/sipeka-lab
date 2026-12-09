@@ -50,3 +50,18 @@ def test_riwayat_aplikasi_diganti_dan_tidak_dihapus_tanpa_srum(monkeypatch):
     assert c.get("/api/scan_app.csv", params={"token": "baca"}).text.count(nama) == 1
     assert nama in c.get("/api/scan_harian.csv", params={"token": "baca"}).text or True
     assert c.get("/api/scan_app.csv", params={"token": "tulis"}).status_code == 401
+
+
+def test_riwayat_aplikasi_per_hari_menumpuk(monkeypatch):
+    monkeypatch.setattr(get_settings(), "ingest_token", "tulis")
+    monkeypatch.setattr(get_settings(), "admin_token", "baca")
+    c = TestClient(app)
+    nama = f"PC-HARI-{uuid.uuid4().hex[:8]}"
+    d = {"token": "tulis", "nama_komputer": nama, "mac": "CC", "uuid": "W", "nomor_seri": "S3"}
+    h1 = "2026-12-01|vlc.exe|2.5|10|5|1\n2026-12-02|vlc.exe|1|4|2|0"
+    c.post("/api/scan", data={**d, "srum_harian_app": h1})
+    h2 = "2026-12-02|chrome.exe|3|9|8|1\n2026-12-03|vlc.exe|9|1|1|1"
+    c.post("/api/scan", data={**d, "srum_harian_app": h2})
+    teks = c.get("/api/scan_app_harian.csv", params={"token": "baca"}).text
+    assert teks.count(nama) == 3 and "2026-12-01" in teks and "chrome.exe" in teks
+    assert "2026-12-02,vlc.exe" not in teks

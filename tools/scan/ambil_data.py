@@ -116,6 +116,7 @@ data = ambil("scan.csv")
 if not data:
     sys.exit("Database masih kosong: belum ada komputer yang dipindai.")
 apl, harian = ambil("scan_app.csv"), ambil("scan_harian.csv")
+hari_app = ambil("scan_app_harian.csv")
 
 uas = Path(sys.argv[1])
 wb = load_workbook(uas / "Form_Pengumpulan_Data_Lab.xlsx")
@@ -216,6 +217,121 @@ if isi:
     rh.freeze_panes = "A5"
     rh.auto_filter.ref = f"A4:F{akhir_h}"
 
+
+# ---- Riwayat Aplikasi (semua PC, per hari per aplikasi) ----
+NAMA_HARI = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
+
+
+def hari_dari(tgl: str) -> str:
+    try:
+        return NAMA_HARI[datetime.strptime(tgl, "%Y-%m-%d").weekday()]
+    except ValueError:
+        return ""
+
+
+ra = wb.create_sheet("Riwayat Aplikasi")
+judul(ra, "Riwayat Aplikasi per Hari (semua PC)",
+      "Filter kolom Komputer/Tanggal untuk melihat PC dan hari tertentu. Menumpuk tiap PC dipindai.", 9)
+isi = [[h["nama_komputer"], h["lab"], h["tanggal"], hari_dari(h["tanggal"]), h["aplikasi"],
+        angka(h["jam_aktif"]), round(angka(h["cpu_giga_siklus"]) or 0, 1),
+        round((angka(h["disk_baca_mb"]) or 0) / 1000, 2),
+        round((angka(h["disk_tulis_mb"]) or 0) / 1000, 2)] for h in hari_app]
+if isi:
+    akhir_ra = tabel(ra, 4, ["Komputer", "Lab", "Tanggal", "Hari", "Aplikasi", "Jam aktif",
+                             "CPU (G siklus)", "Baca (GB)", "Tulis (GB)"], isi,
+                     [18, 10, 12, 10, 36, 11, 14, 11, 11])
+    ra.freeze_panes = "A5"
+    ra.auto_filter.ref = f"A4:I{akhir_ra}"
+    ra.conditional_formatting.add(f"F5:F{akhir_ra}",
+                                  DataBarRule(start_type="min", end_type="max", color=AKSEN))
+
+# ---- Satu sheet per PC ----
+nama_sheet: dict[str, str] = {}
+for d in data:
+    pc = d["nama_komputer"]
+    nama = "PC " + "".join(ch for ch in pc if ch not in '[]:*?/\\')[:26]
+    while nama in wb.sheetnames:
+        nama += "_"
+    nama_sheet[pc] = nama
+    sp = wb.create_sheet(nama)
+    judul(sp, f"Detail {pc}", f"{d['merek']} {d['model']} · Lab {d['lab']} · dipindai {d['waktu_utc']} UTC", 8)
+    kartu(sp, 1, "SSD sehat", f"{d['ssd_sehat_persen']}%" if d["ssd_sehat_persen"] else "-")
+    kartu(sp, 3, "Beban CPU", f"{d['beban_cpu_rata']}%" if d["beban_cpu_rata"] else "-")
+    kartu(sp, 5, "RAM terpakai", f"{d['beban_ram_persen']}%" if d["beban_ram_persen"] else "-")
+    kartu(sp, 7, "Mati paksa SSD", "-")
+    import re as _re
+    paksa = _re.findall(r"mati paksa (\d+)", d["disk_smart"])
+    sp.cell(5, 7, max(map(int, paksa)) if paksa else "-")
+    sp.cell(7, 1, "Kondisi").font = Font(bold=True, size=12, color=GELAP)
+    info = [("CPU", d["cpu"]), ("RAM / disk", f"{d['ram_gb']} GB · {d['disk']}"),
+            ("Sisa C", d["sisa_c_gb"] + " GB"), ("OS", d["os"]), ("Disk (SMART)", d["disk_smart"]),
+            ("Gejala", d["gejala_terdeteksi"]), ("Usulan C1/C3/C4/C5",
+             f"{d['usul_c1']} / {d['usul_c3']} / {d['usul_c4']} / {d['usul_c5']}"),
+            ("Aplikasi sering dipakai", d["app_sering_dipakai"]),
+            ("Aplikasi paling berat CPU", d["srum_app_cpu"]), ("Aplikasi paling berat disk", d["srum_app_disk"])]
+    for n, (k, v) in enumerate(info, 8):
+        sp.cell(n, 1, k).font = Font(bold=True, color="5A6B85")
+        sp.merge_cells(start_row=n, start_column=2, end_row=n, end_column=8)
+        c = sp.cell(n, 2, v)
+        c.alignment = Alignment(wrap_text=True, vertical="top")
+        sp.row_dimensions[n].height = 30 if len(str(v)) > 90 else 18
+    for k, w in enumerate([22, 14, 14, 14, 14, 14, 14, 14], 1):
+        sp.column_dimensions[get_column_letter(k)].width = w
+    mulai = 8 + len(info) + 1
+    sp.cell(mulai, 1, "Ringkasan per hari (aplikasi teratas tiap hari)").font = Font(
+        bold=True, size=12, color=GELAP)
+    pc_hari = [h for h in harian if h["nama_komputer"] == pc]
+    pc_app = [h for h in hari_app if h["nama_komputer"] == pc]
+    per_tgl: dict[str, list[dict[str, str]]] = {}
+    for h in pc_app:
+        per_tgl.setdefault(h["tanggal"], []).append(h)
+    ringkas = []
+    for tgl in sorted({h["tanggal"] for h in pc_hari} | set(per_tgl), reverse=True):
+        hh = next((x for x in pc_hari if x["tanggal"] == tgl), None)
+        apps = sorted(per_tgl.get(tgl, []), key=lambda x: -(angka(x["jam_aktif"]) or 0))
+        ringkas.append([tgl, hari_dari(tgl), round(angka(hh["cpu_giga_siklus"]) or 0) if hh else None,
+                        round((angka(hh["disk_baca_mb"]) or 0) / 1000, 2) if hh else None,
+                        round((angka(hh["disk_tulis_mb"]) or 0) / 1000, 2) if hh else None,
+                        round((angka(hh["jaringan_mb"]) or 0) / 1000, 2) if hh else None,
+                        round(sum(angka(x["jam_aktif"]) or 0 for x in apps), 1) or None,
+                        "; ".join(f"{x['aplikasi']} {angka(x['jam_aktif']):.1f} jam" for x in apps[:5])])
+    ujung = mulai + 1 + len(ringkas)
+    if ringkas:
+        tabel(sp, mulai + 1, ["Tanggal", "Hari", "CPU (G siklus)", "Baca disk (GB)", "Tulis disk (GB)",
+                              "Jaringan (GB)", "Total jam app", "5 aplikasi teratas"], ringkas,
+              [22, 14, 14, 14, 14, 14, 14, 60])
+        sp.column_dimensions["H"].width = 95
+        for rr in range(mulai + 2, ujung + 1):
+            sp.row_dimensions[rr].height = 44
+        sp.auto_filter.ref = f"A{mulai + 1}:H{ujung}"
+        grafik_pc = BarChart()
+        grafik_pc.type, grafik_pc.title, grafik_pc.height, grafik_pc.width = "col", f"Baca vs tulis disk per hari - {pc} (GB)", 7, 18
+        grafik_pc.add_data(Reference(sp, min_col=4, max_col=5, min_row=mulai + 1, max_row=ujung),
+                           titles_from_data=True)
+        grafik_pc.set_categories(Reference(sp, min_col=1, min_row=mulai + 2, max_row=ujung))
+        grafik_pc.varyColors = False
+        sp.add_chart(grafik_pc, f"J{mulai}")
+    rinci = ujung + 3
+    sp.cell(rinci - 1, 1, "Rincian: tanggal, aplikasi, dan jam (filter kolom Tanggal untuk pilih hari)").font = Font(
+        bold=True, size=12, color=GELAP)
+    isi_r = [[h["tanggal"], hari_dari(h["tanggal"]), h["aplikasi"], angka(h["jam_aktif"]),
+              round(angka(h["cpu_giga_siklus"]) or 0, 1), round((angka(h["disk_baca_mb"]) or 0) / 1000, 2),
+              round((angka(h["disk_tulis_mb"]) or 0) / 1000, 2)]
+             for h in sorted(pc_app, key=lambda x: (x["tanggal"], -(angka(x["jam_aktif"]) or 0)), reverse=True)]
+    if isi_r:
+        akhir_r = tabel(sp, rinci, ["Tanggal", "Hari", "Aplikasi", "Jam aktif", "CPU (G siklus)",
+                                    "Baca (GB)", "Tulis (GB)"], isi_r, [22, 14, 14, 14, 14, 14, 14])
+        sp.column_dimensions["C"].width = 36
+        sp.conditional_formatting.add(f"D{rinci + 1}:D{akhir_r}",
+                                      DataBarRule(start_type="min", end_type="max", color=AKSEN))
+        if not ringkas:
+            sp.auto_filter.ref = f"A{rinci}:G{akhir_r}"
+    sp.sheet_view.showGridLines = False
+    sp.page_setup.orientation = "landscape"
+    sp.page_setup.fitToWidth = 1
+    sp.page_setup.fitToHeight = 0
+    sp.sheet_properties.pageSetUpPr.fitToPage = True
+
 # ---- Hasil lengkap ----
 mentah = wb.create_sheet("Hasil Pindai Lengkap")
 tabel(mentah, 1, list(data[0]), [list(d.values()) for d in data], [18] * len(data[0]))
@@ -239,9 +355,17 @@ isi = [[d["nama_komputer"], d["lab"], angka(d["usul_c1"]), angka(d["usul_c3"]),
         angka(d["usul_c4"]), angka(d["usul_c5"]), d["gejala_terdeteksi"]] for d in urut]
 akhir = tabel(db, 8, ["Komputer", "Lab", "C1", "C3", "C4", "C5", "Gejala"], isi,
               [18, 10, 8, 8, 8, 8, 13, 13, 13, 13, 13, 13])
-db.merge_cells(start_row=8, start_column=7, end_row=8, end_column=12)
+db.merge_cells(start_row=8, start_column=7, end_row=8, end_column=11)
+db.cell(8, 12, "Detail").font = Font(bold=True, color="FFFFFF")
+db.cell(8, 12).fill = PatternFill("solid", fgColor=AKSEN)
+db.cell(8, 12).alignment = Alignment(horizontal="center", vertical="center")
 for r in range(9, akhir + 1):
-    db.merge_cells(start_row=r, start_column=7, end_row=r, end_column=12)
+    db.merge_cells(start_row=r, start_column=7, end_row=r, end_column=11)
+    tuju = nama_sheet[urut[r - 9]["nama_komputer"]]
+    lk = db.cell(r, 12, "Buka »")
+    lk.hyperlink = f"#'{tuju}'!A1"
+    lk.font = Font(color="0563C1", underline="single")
+    lk.alignment = Alignment(horizontal="center", vertical="top")
     db.row_dimensions[r].height = 48
 for kol in ("C", "D", "E", "F"):
     db.conditional_formatting.add(f"{kol}9:{kol}{akhir}",
@@ -296,5 +420,6 @@ for sh in (db, rs, ta, rh):
 wb.active = 0
 keluar = uas / f"Data_Lab_{datetime.now():%d%b_%H%M}.xlsx"
 wb.save(keluar)
-print(f"{len(data)} komputer, {len(apl)} baris aplikasi, {len(harian)} baris harian -> {keluar}")
+print(f"{len(data)} komputer, {len(hari_app)} baris aplikasi-per-hari, {len(harian)} baris harian"
+      f" -> {keluar}")
 print("C2 otomatis dari sheet Jadwal Praktikum (isi dulu). C1, C3, C4, C5 usulan: konfirmasi laboran.")
