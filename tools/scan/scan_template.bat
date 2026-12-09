@@ -80,6 +80,10 @@ public class Srum {
   public Dictionary<long, double[]> HA = new Dictionary<long, double[]>();
   double[] HD(double ts, int id) { long k = ((long)(int)ts << 32) | (uint)id; double[] a; if (!HA.TryGetValue(k, out a)) { a = new double[4]; HA[k] = a; } return a; }
   static readonly double Batas = DateTime.Now.ToOADate() + 1;
+  public static double Off;
+  public Dictionary<long, double[]> HJ = new Dictionary<long, double[]>(); public Dictionary<long, double[]> HJA = new Dictionary<long, double[]>();
+  double[] HJd(double ts) { long k = (long)Math.Floor(ts * 24 + 1e-6); double[] a; if (!HJ.TryGetValue(k, out a)) { a = new double[5]; HJ[k] = a; } return a; }
+  double[] HJad(double ts, int id) { long k = ((long)Math.Floor(ts * 24 + 1e-6) << 32) | (uint)id; double[] a; if (!HJA.TryGetValue(k, out a)) { a = new double[2]; HJA[k] = a; } return a; }
   public double Awal, MinDalam, Maks, NetKirim, NetTerima, Hari; public int Baris;
   static void Chk(int r, string w) { if (r < 0) throw new Exception(w + " -> " + r); }
   public static Srum Baca(string path, double potong) {
@@ -109,7 +113,7 @@ public class Srum {
     if (a == 1) return buf[0]; if (a == 2) return BitConverter.ToUInt16(buf, 0); if (a == 4) return BitConverter.ToUInt32(buf, 0);
     return (double)BitConverter.ToUInt64(buf, 0);
   }
-  double Waktu(IntPtr t, uint c) { uint a; int r = JetRetrieveColumn(ses, t, c, buf, 16, out a, 0, IntPtr.Zero); return (r < 0 || a < 8) ? 0 : BitConverter.ToDouble(buf, 0); }
+  double Waktu(IntPtr t, uint c) { uint a; int r = JetRetrieveColumn(ses, t, c, buf, 16, out a, 0, IntPtr.Zero); return (r < 0 || a < 8) ? 0 : BitConverter.ToDouble(buf, 0) + Off; }
   void Isi(double potong) {
     IntPtr m = Tabel("SruDbIdMapTable"); uint cT = Kol(m, "IdType"), cI = Kol(m, "IdIndex"), cB = Kol(m, "IdBlob");
     for (int r = JetMove(ses, m, int.MinValue, 0); r >= 0; r = JetMove(ses, m, 1, 0)) {
@@ -128,6 +132,7 @@ public class Srum {
       if (ts < potong) continue; Baris++; if (ts < MinDalam) MinDalam = ts; hari.Add((int)ts); double[] hh; if (!Harian.TryGetValue((int)ts, out hh)) { hh = new double[4]; Harian[(int)ts] = hh; }
       int id = (int)Angka(t, kA); double[] v; if (!App.TryGetValue(id, out v)) { v = new double[4]; App[id] = v; }
       { double[] ha = HD(ts, id); ha[0] += Angka(t, kF) + Angka(t, kB); ha[1] += Angka(t, kRf) + Angka(t, kRb); ha[2] += Angka(t, kWf) + Angka(t, kWb); }
+      { double cy = Angka(t, kF) + Angka(t, kB); double[] hj = HJd(ts); hj[1] += cy; hj[2] += Angka(t, kRf) + Angka(t, kRb); hj[3] += Angka(t, kWf) + Angka(t, kWb); HJad(ts, id)[1] += cy; }
       v[0] += Angka(t, kF) + Angka(t, kB); v[1] += Angka(t, kC); v[2] += Angka(t, kRf) + Angka(t, kRb); v[3] += Angka(t, kWf) + Angka(t, kWb);
       hh[0] += Angka(t, kF) + Angka(t, kB); hh[1] += Angka(t, kRf) + Angka(t, kRb); hh[2] += Angka(t, kWf) + Angka(t, kWb);
     }
@@ -136,13 +141,13 @@ public class Srum {
     for (int r = JetMove(ses, g, int.MinValue, 0); r >= 0; r = JetMove(ses, g, 1, 0)) {
       double ts = Waktu(g, gT); if (ts < potong || ts > Batas) continue;
       int id = (int)Angka(g, gA); double[] v; if (!Garis.TryGetValue(id, out v)) { v = new double[2]; Garis[id] = v; }
-      HD(ts, id)[3] += Angka(g, gD);
+      HD(ts, id)[3] += Angka(g, gD); HJd(ts)[0] += Angka(g, gD); HJad(ts, id)[0] += Angka(g, gD);
       v[0] += Angka(g, gD); v[1] += Angka(g, gS);
     }
     IntPtr n2 = Tabel("{973F5D5C-1D90-4944-BE8E-24B94231A174}"); uint nT = Kol(n2, "TimeStamp"), nS = Kol(n2, "BytesSent"), nR = Kol(n2, "BytesRecvd");
     for (int r = JetMove(ses, n2, int.MinValue, 0); r >= 0; r = JetMove(ses, n2, 1, 0)) {
       double tn = Waktu(n2, nT); if (tn < potong || tn > Batas) continue; double kr = Angka(n2, nS), tr = Angka(n2, nR); NetKirim += kr; NetTerima += tr;
-      double[] hn; if (!Harian.TryGetValue((int)tn, out hn)) { hn = new double[4]; Harian[(int)tn] = hn; } hn[3] += kr + tr;
+      double[] hn; if (!Harian.TryGetValue((int)tn, out hn)) { hn = new double[4]; Harian[(int)tn] = hn; } hn[3] += kr + tr; HJd(tn)[4] += kr + tr;
     }
   }
 }
@@ -223,7 +228,7 @@ $volume = @(Get-WmiObject Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Obje
 
 # ---- Riwayat pemakaian 30 hari per aplikasi (SRUM Windows). Hanya bila Administrator. ----
 $srumStatus = 'butuh administrator'; $srumHari = ''; $srumSejak = ''; $srumApp = ''; $srumCpu = ''; $srumDisk = ''
-$srumBaca = ''; $srumTulis = ''; $srumNet = ''; $srumIndeks = ''; $srumSemua = ''; $srumHarian = ''; $srumHariApp = ''
+$srumBaca = ''; $srumTulis = ''; $srumNet = ''; $srumIndeks = ''; $srumSemua = ''; $srumHarian = ''; $srumHariApp = ''; $srumPerJam = ''
 if ($admin) {
   $tmpSrum = Join-Path $env:TEMP 'sipeka_srum'
   try {
@@ -239,7 +244,8 @@ if ($admin) {
     if (-not (Test-Path "$tmpSrum\SRUDB.dat")) { throw ('salinan SRUDB gagal: ' + (($oe -replace '\s+', ' ').Trim())) }
     $hd = (esentutl.exe /mh "$tmpSrum\SRUDB.dat" 2>&1 | Select-String 'State' | Out-String) -replace '\s+', ' '
     Add-Type -TypeDefinition $kodeSrum -ErrorAction Stop
-    $sr = [Srum]::Baca("$tmpSrum\SRUDB.dat", (Get-Date).AddDays(-30).ToOADate())
+    [Srum]::Off = [TimeZoneInfo]::Local.GetUtcOffset([DateTime]::UtcNow).TotalDays
+    $sr = [Srum]::Baca("$tmpSrum\SRUDB.dat", (Get-Date).AddDays(-90).ToOADate())
     $hr = [math]::Max($sr.Hari, 1)
     $nm = { param($id) $x = $sr.Nama[[int]$id]; if ($x) { $x } else { "app$id" } }
     $srumHari = $sr.Hari; $srumSejak = [DateTime]::FromOADate($sr.Awal).ToString('yyyy-MM-dd')
@@ -278,6 +284,21 @@ if ($admin) {
     $srumHariApp = (@($perHari.GetEnumerator() | Sort-Object Key | ForEach-Object {
       $tg = [DateTime]::FromOADate($_.Key).ToString('yyyy-MM-dd')
       $_.Value | Sort-Object j -Descending | Select-Object -First 40 | ForEach-Object { '{0}|{1}|{2}|{3}|{4}|{5}' -f $tg, $_.n, [math]::Round($_.j, 2), [math]::Round($_.c, 1), [math]::Round($_.r), [math]::Round($_.w) }
+    }) -join "`n")
+    $topJam = @{}
+    foreach ($e in $sr.HJA.GetEnumerator()) {
+      $jm = [long]($e.Key -shr 32); $idq = [int]($e.Key -band 4294967295L); $namaQ = & $nm $idq
+      if ($namaQ -notmatch '\.exe$' -or $namaQ -match $sistem) { continue }
+      if ($e.Value[0] -lt 60000 -and $e.Value[1] -lt 5e8) { continue }
+      if (-not $topJam[$jm]) { $topJam[$jm] = New-Object System.Collections.Generic.List[object] }
+      $topJam[$jm].Add([pscustomobject]@{ n = ($namaQ -replace '[|
+;]', '_'); j = [math]::Min($e.Value[0] / 60000, 60); c = $e.Value[1] })
+    }
+    $srumPerJam = (@($sr.HJ.GetEnumerator() | Sort-Object Key | ForEach-Object {
+      $wk = [DateTime]::FromOADate($_.Key / 24.0).ToString('yyyy-MM-dd HH')
+      $tp = ''
+      if ($topJam[$_.Key]) { $tp = (@($topJam[$_.Key] | Sort-Object { $_.j * 1e9 + $_.c } -Descending | Select-Object -First 3 | ForEach-Object { '{0} {1} mnt' -f $_.n, [math]::Round($_.j) }) -join '; ') }
+      '{0}|{1}|{2}|{3}|{4}|{5}' -f $wk, [math]::Round($_.Value[1] / 1e9, 1), [math]::Round($_.Value[2] / 1e6), [math]::Round($_.Value[3] / 1e6), [math]::Round($_.Value[4] / 1e6), $tp
     }) -join "`n")
     $srumStatus = 'ok'
   } catch { $srumStatus = 'gagal: ' + $_.Exception.Message + ' | ' + $hd }
@@ -372,15 +393,15 @@ $d = @{
   monitor = @(wmi Win32_DesktopMonitor).Count; keyboard = @(wmi Win32_Keyboard).Count; mouse = @(wmi Win32_PointingDevice).Count
   perangkat_error = ($bad -join '; '); uptime_jam = [math]::Round(((Get-Date) - $boot).TotalHours); crash_30_hari = $crash
 }
-$d['srum_semua_app'] = $srumSemua; $d['srum_harian'] = $srumHarian; $d['srum_harian_app'] = $srumHariApp
+$d['srum_semua_app'] = $srumSemua; $d['srum_harian'] = $srumHarian; $d['srum_harian_app'] = $srumHariApp; $d['srum_per_jam'] = $srumPerJam
 Write-Host 'Data yang dikirim:'
-$d.GetEnumerator() | Where-Object { $_.Name -notin 'srum_semua_app', 'srum_harian', 'srum_harian_app' } | Sort-Object Name | ForEach-Object { Write-Host ('  {0,-16} {1}' -f $_.Name, $_.Value) }
+$d.GetEnumerator() | Where-Object { $_.Name -notin 'srum_semua_app', 'srum_harian', 'srum_harian_app', 'srum_per_jam' } | Sort-Object Name | ForEach-Object { Write-Host ('  {0,-16} {1}' -f $_.Name, $_.Value) }
 if ($srumSemua) { Write-Host ('  srum_semua_app   {0} aplikasi, srum_harian {1} hari' -f ($srumSemua -split "`n").Count, ($srumHarian -split "`n").Count) }
 
 try { [Net.ServicePointManager]::SecurityProtocol = 3072 } catch {}
 function kirim($data) {
   try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
-  $berat = 'srum_semua_app', 'srum_harian_app', 'srum_harian'
+  $berat = 'srum_semua_app', 'srum_harian_app', 'srum_harian', 'srum_per_jam'
   # Percobaan 1-3: data penuh. Percobaan 4: tanpa rincian aplikasi (kalau jaringan lab membatasi ukuran kiriman).
   for ($coba = 1; $coba -le 4; $coba++) {
     $form = New-Object System.Collections.Specialized.NameValueCollection

@@ -65,3 +65,18 @@ def test_riwayat_aplikasi_per_hari_menumpuk(monkeypatch):
     teks = c.get("/api/scan_app_harian.csv", params={"token": "baca"}).text
     assert teks.count(nama) == 3 and "2026-12-01" in teks and "chrome.exe" in teks
     assert "2026-12-02,vlc.exe" not in teks
+
+
+def test_riwayat_per_jam_menumpuk(monkeypatch):
+    monkeypatch.setattr(get_settings(), "ingest_token", "tulis")
+    monkeypatch.setattr(get_settings(), "admin_token", "baca")
+    c = TestClient(app)
+    nama = f"PC-JAM-{uuid.uuid4().hex[:8]}"
+    d = {"token": "tulis", "nama_komputer": nama, "mac": "DD", "uuid": "X", "nomor_seri": "S4"}
+    sep = chr(10)
+    j1 = "2026-12-01 08|5|10|2|3|vlc.exe 40 mnt" + sep + "2026-12-01 09|1|1|1|1|"
+    j2 = "2026-12-01 09|9|9|9|9|chrome.exe 50 mnt" + sep + "2026-12-01 10|2|2|2|2|"
+    c.post("/api/scan", data={**d, "srum_per_jam": j1})
+    c.post("/api/scan", data={**d, "srum_per_jam": j2})
+    teks = c.get("/api/scan_jam.csv", params={"token": "baca"}).text
+    assert teks.count(nama) == 3 and "chrome.exe 50 mnt" in teks and "vlc.exe 40 mnt" in teks

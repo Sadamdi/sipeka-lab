@@ -143,3 +143,17 @@ class ScanAppHarian(Base):
     cpu_giga_siklus: Mapped[float] = mapped_column(default=0)
     baca_mb: Mapped[float] = mapped_column(default=0)
     tulis_mb: Mapped[float] = mapped_column(default=0)
+
+
+class ScanJam(Base):
+    """Pemakaian per jam per komputer (zona waktu PC), menumpuk antar pindai."""
+    __tablename__ = "scan_jam"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    perangkat_id: Mapped[int] = mapped_column(ForeignKey("scan_perangkat.id"), index=True)
+    jam: Mapped[str] = mapped_column(String(13), index=True)  # YYYY-MM-DD HH
+    cpu_giga_siklus: Mapped[float] = mapped_column(default=0)
+    baca_mb: Mapped[float] = mapped_column(default=0)
+    tulis_mb: Mapped[float] = mapped_column(default=0)
+    jaringan_mb: Mapped[float] = mapped_column(default=0)
+    aplikasi_teratas: Mapped[str] = mapped_column(String(300), default="")
