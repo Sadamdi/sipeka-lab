@@ -1,11 +1,14 @@
 """Titik masuk FastAPI. Router baru didaftarkan di create_app()."""
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api import health, scan
+from app.api import auth, health, scan, spk
 from app.core.config import get_settings
 from app.db.migrasi import tambah_kolom_scan
 from app.db.session import Base, engine
+from app.models import spk as _spk  # noqa: F401  (daftarkan tabel)
 
 
 def create_app() -> FastAPI:
@@ -17,8 +20,15 @@ def create_app() -> FastAPI:
                        allow_methods=["*"], allow_headers=["*"])
     app.include_router(health.router, prefix="/api")
     app.include_router(scan.router, prefix="/api")
-    # TODO daftarkan router: auth, kriteria, skala, alternatif, periode,
-    # penilaian, wp, prediksi, laporan
+    app.include_router(auth.router, prefix="/api")
+    app.include_router(spk.router, prefix="/api")
+    # TODO: skala, prediksi, laporan
+
+    @app.exception_handler(StarletteHTTPException)
+    async def galat_seragam(_, exc: StarletteHTTPException) -> JSONResponse:
+        d = exc.detail
+        isi = d if isinstance(d, dict) else {"detail": d, "kode": "GALAT"}
+        return JSONResponse(isi, status_code=exc.status_code, headers=exc.headers)
     return app
 
 

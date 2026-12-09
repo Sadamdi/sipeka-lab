@@ -1,7 +1,7 @@
 # Kontrak API SiPeKa Lab (v1)
 
 Dasar: `/api`. Format JSON UTF-8, kecuali yang disebut. Autentikasi `Authorization: Bearer <token>`.
-Status: **rancangan**. Hanya bagian "Pindai" yang sudah berjalan; sisanya adalah kontrak yang harus dipenuhi backend dan dipakai frontend.
+Status: sudah diimplementasi (9 Des 2026): Autentikasi, Kriteria dan bobot, Unit (daftar dan tambah), Periode, Penilaian (isi dan daftar), Hitung WP, Hasil, dan Pindai. Belum: Pengguna (CRUD lewat API; pakai `python -m app.db.seed pengguna`), Skala, impor unit, usulan, laporan, Model, Prediksi.
 
 ## Konvensi
 - Waktu ISO 8601 UTC. Angka desimal memakai titik.
