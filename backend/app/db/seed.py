@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app.core.security import hash_sandi
 from app.db.session import Base, SessionLocal, engine
-from app.models.spk import PERAN, Kriteria, Pengguna
+from app.models.spk import PERAN, Kriteria, Pengguna, SkalaPenilaian
 
 KRITERIA = [
     ("C1", "Tingkat Kerusakan", "benefit", 30),
@@ -21,6 +21,44 @@ KRITERIA = [
     ("C5", "Estimasi Biaya Perbaikan", "cost", 10),
 ]
 
+SKALA = {
+    "C1": [
+        "Sangat ringan: seluruh fungsi normal, hanya perlu pembersihan",
+        "Ringan: sebagian kecil fungsi terganggu",
+        "Sedang: beberapa fungsi tidak normal",
+        "Berat: sebagian besar fungsi tidak dapat dipakai",
+        "Sangat berat: unit tidak dapat dipakai",
+    ],
+    "C2": [
+        "Tidak berpengaruh pada praktikum",
+        "Ada unit cadangan sehingga praktikum tetap normal",
+        "Mahasiswa harus berbagi unit",
+        "Sebagian besar kegiatan praktikum pada unit itu tidak dapat dilakukan",
+        "Praktikum tidak dapat dilaksanakan pada unit itu",
+    ],
+    "C3": [
+        "Kurang dari 2 jam per minggu",
+        "2 sampai 5 jam per minggu",
+        "6 sampai 10 jam per minggu",
+        "11 sampai 20 jam per minggu",
+        "Lebih dari 20 jam per minggu",
+    ],
+    "C4": [
+        "Sampai 1 tahun",
+        "2 sampai 3 tahun",
+        "4 sampai 5 tahun",
+        "6 sampai 7 tahun",
+        "Lebih dari 7 tahun",
+    ],
+    "C5": [
+        "Sampai Rp100.000",
+        "Rp100.001 sampai Rp300.000",
+        "Rp300.001 sampai Rp750.000",
+        "Rp750.001 sampai Rp1.500.000",
+        "Di atas Rp1.500.000",
+    ],
+}
+
 
 def seed_kriteria() -> int:
     with SessionLocal() as db:
@@ -29,6 +67,14 @@ def seed_kriteria() -> int:
             if not db.scalar(select(Kriteria).where(Kriteria.kode == kode)):
                 db.add(Kriteria(kode=kode, nama=nama, jenis=jenis, bobot=bobot))
                 n += 1
+        db.commit()
+        for k in db.scalars(select(Kriteria)).all():
+            ada = db.scalar(select(SkalaPenilaian).where(SkalaPenilaian.kriteria_id == k.id))
+            if not ada:
+                db.add_all(
+                    SkalaPenilaian(kriteria_id=k.id, nilai=i, deskripsi=t)
+                    for i, t in enumerate(SKALA.get(k.kode, []), 1)
+                )
         db.commit()
         return n
 

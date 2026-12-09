@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api import auth, health, scan, spk
+from app.api import auth, health, kelola, model, scan, spk
 from app.core.config import get_settings
 from app.db.migrasi import tambah_kolom_scan
 from app.db.session import Base, engine
@@ -22,7 +22,8 @@ def create_app() -> FastAPI:
     app.include_router(scan.router, prefix="/api")
     app.include_router(auth.router, prefix="/api")
     app.include_router(spk.router, prefix="/api")
-    # TODO: skala, prediksi, laporan
+    app.include_router(kelola.router, prefix="/api")
+    app.include_router(model.router, prefix="/api")
 
     @app.exception_handler(StarletteHTTPException)
     async def galat_seragam(_, exc: StarletteHTTPException) -> JSONResponse:

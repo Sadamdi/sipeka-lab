@@ -1,19 +1,26 @@
-import { useQuery } from '@tanstack/react-query'
-
-import { api } from '../lib/api'
+import { Judul } from '../components/ui'
+import { type Model, type Unit, useAmbil } from '../lib/data'
 
 export default function Home() {
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['health'],
-    queryFn: () => api<{ status: string; app: string; env: string }>('/health'),
-  })
+  const unit = useAmbil<{ data: Unit[] }>('/unit')
+  const kriteria = useAmbil<unknown[]>('/kriteria')
+  const model = useAmbil<Model[]>('/model')
+  const kartu = [
+    ['Unit komputer', unit.data?.data.filter((u) => u.aktif).length],
+    ['Kriteria', kriteria.data?.length],
+    ['Model terlatih', model.data?.length],
+  ] as const
   return (
     <section>
-      <h1 className="text-2xl font-bold">Prioritas Perbaikan Komputer Laboratorium</h1>
-      <p className="mt-2 text-slate-600">Sistem pendukung keputusan Weighted Product dengan prediksi kelas prioritas.</p>
-      <div className="mt-6 inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm">
-        <span className={`h-2.5 w-2.5 rounded-full ${isError ? 'bg-red-500' : isLoading ? 'bg-amber-400' : 'bg-emerald-500'}`} />
-        {isLoading ? 'Menghubungi backend...' : isError ? 'Backend belum berjalan' : `Backend ${data?.status} (${data?.env})`}
+      <Judul teks="Prioritas Perbaikan Komputer Laboratorium" />
+      <p className="text-slate-600">Sistem pendukung keputusan Weighted Product dengan prediksi kelas prioritas.</p>
+      <div className="mt-6 grid gap-3 sm:grid-cols-3">
+        {kartu.map(([label, n]) => (
+          <div key={label} className="rounded-lg border border-slate-200 bg-white p-4">
+            <div className="text-sm text-slate-600">{label}</div>
+            <div className="text-3xl font-bold">{n ?? '-'}</div>
+          </div>
+        ))}
       </div>
     </section>
   )

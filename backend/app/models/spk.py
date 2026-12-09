@@ -2,7 +2,18 @@
 
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
@@ -87,3 +98,26 @@ class HasilWP(Base):
     peringkat: Mapped[int]
     kelas: Mapped[str] = mapped_column(String(10))
     dihitung: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class ModelPrediksi(Base):
+    __tablename__ = "model_prediksi"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    periode_id: Mapped[int] = mapped_column(ForeignKey("periode.id"))
+    nama: Mapped[str] = mapped_column(String(40))
+    split: Mapped[str] = mapped_column(String(10))
+    random_state: Mapped[int]
+    akurasi: Mapped[float]
+    metrik: Mapped[str] = mapped_column(Text)  # JSON: confusion, precision, recall, f1, kriteria
+    berkas: Mapped[bytes] = mapped_column(LargeBinary)  # joblib; hanya ditulis oleh server ini
+    dibuat: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class LogPrediksi(Base):
+    __tablename__ = "log_prediksi"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model_id: Mapped[int] = mapped_column(ForeignKey("model_prediksi.id"))
+    pengguna_id: Mapped[int] = mapped_column(ForeignKey("pengguna.id"))
+    nilai: Mapped[str] = mapped_column(String(200))
+    label: Mapped[str] = mapped_column(String(10))
+    waktu: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

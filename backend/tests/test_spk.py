@@ -130,3 +130,55 @@ def test_tambah_kriteria_tanpa_ubah_kode(c):
         c.post("/api/kriteria", headers=adm, json={"kode": "C6", "nama": "x"}).json()["kode"]
         == "NILAI_TIDAK_VALID"
     )
+
+
+def test_kelola_impor_laporan_model_prediksi(c, monkeypatch):
+    from app.core.config import get_settings
+
+    adm, pim = masuk(c, "admin"), masuk(c, "pimpinan")
+    r = c.post(
+        "/api/pengguna",
+        headers=adm,
+        json={"username": "baru", "nama": "B", "password": "rahasia12", "peran": "penilai"},
+    )
+    assert r.status_code == 201 and c.get("/api/pengguna", headers=pim).status_code == 403
+    skala = [{"nilai": i, "deskripsi": f"tingkat {i}"} for i in range(1, 6)]
+    assert len(c.put("/api/kriteria/1/skala", headers=adm, json=skala).json()) == 5
+    assert c.put("/api/kriteria/1/skala", headers=adm, json=skala[:4]).status_code == 400
+
+    monkeypatch.setattr(get_settings(), "ingest_token", "tulis")
+    for i in range(12):
+        c.post(
+            "/api/scan",
+            data={
+                "token": "tulis",
+                "nama_komputer": f"NETWORK{i:02d}",
+                "nomor_seri": str(i),
+                "tanggal_bios": "2021-01-01",
+            },
+        )
+    pid = c.post("/api/periode", headers=adm, json={"nama": "P"}).json()["id"]
+    assert c.post(f"/api/periode/{pid}/impor-pindai", headers=adm).json()["unit_dibuat"] == 12
+    assert c.post(f"/api/periode/{pid}/impor-pindai", headers=adm).json()["nilai_diisi"] == 0
+    unit = c.get("/api/unit", headers=adm).json()["data"]
+    for n, u in enumerate(unit):  # variasikan agar ketiga kelas terisi
+        c.put(f"/api/periode/{pid}/penilaian/{u['id']}", headers=adm, json={"C1": 1 + n % 3 * 2})
+    assert c.post(f"/api/periode/{pid}/hitung", headers=adm).status_code == 200
+    x = c.get(f"/api/periode/{pid}/laporan", headers=pim)
+    assert x.status_code == 200 and x.content[:2] == b"PK"
+
+    r = c.post(
+        "/api/model/latih",
+        headers=adm,
+        json={"periode_id": pid, "split": "70:30", "random_state": 109},
+    )
+    assert r.status_code == 201, r.text
+    assert {m["model"] for m in r.json()} == {"Decision Tree", "Backpropagation"}
+    mid = r.json()[0]["id"]
+    p = c.post(
+        "/api/prediksi",
+        headers=pim,
+        json={"model_id": mid, "nilai": {"C1": 5, "C2": 3, "C3": 4, "C4": 3, "C5": 1}},
+    )
+    assert p.status_code == 200 and p.json()["label"] in ("rendah", "sedang", "tinggi")
+    assert len(c.get("/api/prediksi/log", headers=adm).json()) == 1

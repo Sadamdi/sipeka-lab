@@ -10,7 +10,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+async function kirim(path: string, init?: RequestInit): Promise<Response> {
   const token = localStorage.getItem('token')
   const res = await fetch(`${BASE}${path}`, {
     ...init,
@@ -20,6 +20,31 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   })
-  if (!res.ok) throw new ApiError(res.status, await res.text())
-  return res.json() as Promise<T>
+  if (!res.ok) {
+    const isi = await res.json().catch(() => null)
+    const pesan = typeof isi?.detail === 'string' ? isi.detail : `Galat ${res.status}`
+    if (res.status === 401 && token) {
+      localStorage.removeItem('token')
+      location.assign('/login')
+    }
+    throw new ApiError(res.status, pesan)
+  }
+  return res
+}
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await kirim(path, init)
+  return (res.status === 204 ? undefined : await res.json()) as T
+}
+
+export const kirimJson = <T,>(method: string, path: string, body?: unknown) =>
+  api<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) })
+
+export async function unduh(path: string, nama: string) {
+  const url = URL.createObjectURL(await (await kirim(path)).blob())
+  const a = document.createElement('a')
+  a.href = url
+  a.download = nama
+  a.click()
+  URL.revokeObjectURL(url)
 }
