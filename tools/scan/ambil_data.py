@@ -86,8 +86,30 @@ def kartu(ws, kolom: int, label: str, nilai: object) -> None:
     ws.row_dimensions[5].height = 38
 
 
+KATA_PRAKTIKUM = ("xampp", "mysql", "safeexam", "studio", "code.exe", "python", "node", "netbeans",
+                  "eclipse", "packettracer", "wireshark", "virtualbox", "vmware", "android",
+                  "pycharm", "intellij", "arduino", "matlab", "autocad", "blender", "unity")
+
+
+def bukti_praktikum(apps: str) -> str:
+    """Aplikasi praktikum/ujian yang terdeteksi sering dipakai (bukti, bukan nilai C2)."""
+    ketemu = [a.split(" ")[0] for a in apps.split(";") if any(k in a.lower() for k in KATA_PRAKTIKUM)]
+    return ", ".join(ketemu[:5]) or "tidak terdeteksi"
+
+
 def perlu_perhatian(d: dict[str, str]) -> bool:
     return d["gejala_terdeteksi"] not in ("", "tidak terdeteksi") or (angka(d["usul_c1"]) or 0) >= 3
+
+
+JADWAL = "'Jadwal Praktikum'"
+
+
+def rumus_c2(r: int) -> str:
+    """Usulan C2 dari Jadwal Praktikum: rasio mahasiswa terbesar / jumlah PC lab. Kosong bila belum diisi."""
+    mhs = f"_xlfn.MAXIFS({JADWAL}!$E$5:$E$54,{JADWAL}!$A$5:$A$54,C{r})"
+    pc = f"_xlfn.MAXIFS({JADWAL}!$F$5:$F$54,{JADWAL}!$A$5:$A$54,C{r})"
+    return (f'=IF(OR({mhs}=0,{pc}=0),"",IF({mhs}/{pc}<=0.8,2,IF({mhs}/{pc}<=1,3,'
+            f'IF({mhs}/{pc}<=1.3,4,5))))')
 
 
 data = ambil("scan.csv")
@@ -101,15 +123,26 @@ ws = wb["Data Unit"]
 for i, d in enumerate(data, 1):
     spek = f"{d['cpu']}, RAM {d['ram_gb']} GB, {d['disk']}"
     isi = [i, d["nama_komputer"], d["lab"], f"{d['merek']} {d['model']}", spek,
-           d["tahun_perkiraan"], d["gejala_terdeteksi"], d["usul_c1"], "", d["usul_c3"],
+           d["tahun_perkiraan"], d["gejala_terdeteksi"], d["usul_c1"], "=C2FORMULA", d["usul_c3"],
            d["usul_c4"], d["usul_c5"], "Usulan pindai (konfirmasi laboran)", d["waktu_utc"][:10]]
     for k, v in enumerate(isi, 1):
         if isinstance(v, str) and v.isdigit():
             v = int(v)
+        if v == "=C2FORMULA":
+            v = rumus_c2(i + 1)
         c = ws.cell(i + 1, k, v)
         c.border = Border(*[Side(style="thin")] * 4)
         c.alignment = Alignment(wrap_text=True, vertical="top")
         c.font = Font(name="Times New Roman")
+
+jp = wb.create_sheet("Jadwal Praktikum", 1)
+judul(jp, "Jadwal Praktikum per Lab (isi laboran/asisten)",
+      "Dipakai untuk usulan C2 Dampak praktikum di Data Unit. Rasio = mahasiswa / jumlah PC lab: "
+      "<=0,8 -> 2 (ada cadangan), <=1 -> 3 (berbagi unit), <=1,3 -> 4, >1,3 -> 5.", 6)
+tabel(jp, 4, ["Lab (sama persis dgn kolom Lab)", "Mata kuliah / praktikum", "Hari", "Jam",
+              "Jumlah mahasiswa", "Jumlah PC di lab"], [[None] * 6 for _ in range(50)],
+      [30, 34, 12, 14, 16, 16])
+jp.cell(5, 1, data[0]["lab"])
 
 merah = PatternFill("solid", bgColor="F8B4B4")
 kuning = PatternFill("solid", bgColor="FDE9A9")
@@ -120,7 +153,7 @@ judul(rs, "Ringkasan Kondisi PC Laboratorium", f"Dibuat {datetime.now():%d %b %Y
       f"{len(data)} pindai. Nilai C1/C3/C4 = usulan, perlu konfirmasi teknisi.", 17)
 kepala = ["No", "Komputer", "Lab", "Model", "Tahun", "SSD sehat %", "Suhu disk °C", "Sisa C GB",
           "Beban CPU %", "RAM terpakai %", "Baca disk GB/hari", "Tulis disk GB/hari",
-          "Mati paksa/crash", "Gejala terdeteksi", "C1", "C3", "C4"]
+          "Mati paksa/crash", "Gejala terdeteksi", "C1", "C3", "C4", "Bukti pemakaian praktikum"]
 isi = []
 for i, d in enumerate(data, 1):
     isi.append([i, d["nama_komputer"], d["lab"], f"{d['merek']} {d['model']}",
@@ -129,8 +162,9 @@ for i, d in enumerate(data, 1):
                 angka(d["srum_disk_baca_gb_hari"]), angka(d["srum_disk_tulis_gb_hari"]),
                 f"{d['crash_30_hari'] or 0} crash / {d['bsod_30_hari'] or 0} BSOD",
                 d["gejala_terdeteksi"], angka(d["usul_c1"]), angka(d["usul_c3"]),
-                angka(d["usul_c4"])])
-akhir = tabel(rs, 4, kepala, isi, [5, 16, 10, 28, 8, 10, 10, 10, 10, 11, 12, 12, 16, 44, 6, 6, 6])
+                angka(d["usul_c4"]), bukti_praktikum(d["app_sering_dipakai"])])
+akhir = tabel(rs, 4, kepala, isi,
+              [5, 16, 10, 28, 8, 10, 10, 10, 10, 11, 12, 12, 16, 44, 6, 6, 6, 40])
 rs.freeze_panes = "C5"
 rs.auto_filter.ref = f"A4:{get_column_letter(len(kepala))}{akhir}"
 cf = rs.conditional_formatting
@@ -251,6 +285,9 @@ if harian:
 garis_halus = [c for ch in db._charts if isinstance(ch, LineChart) for c in ch.series]
 for sr in garis_halus:
     sr.smooth = False
+for ch in db._charts:
+    ch.varyColors = False
+    ch.legend = None if isinstance(ch, LineChart) else ch.legend
 for sh in (db, rs, ta, rh):
     sh.page_setup.orientation = "landscape"
     sh.page_setup.fitToWidth = 1
@@ -260,4 +297,4 @@ wb.active = 0
 keluar = uas / f"Data_Lab_{datetime.now():%d%b_%H%M}.xlsx"
 wb.save(keluar)
 print(f"{len(data)} komputer, {len(apl)} baris aplikasi, {len(harian)} baris harian -> {keluar}")
-print("Isi sendiri C2. C1, C3, C4, C5 adalah usulan: minta laboran/teknisi memeriksa.")
+print("C2 otomatis dari sheet Jadwal Praktikum (isi dulu). C1, C3, C4, C5 usulan: konfirmasi laboran.")
