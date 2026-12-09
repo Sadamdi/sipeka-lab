@@ -11,7 +11,7 @@ if not "%HASIL%"=="10" exit /b
 # tidak membaca isi berkas atau nama pengguna, tidak memasang apa pun. Yang dibaca: spesifikasi,
 # kesehatan, beban 20 detik, dan daftar aplikasi yang sering dipakai (nama program saja). Pakai dengan izin laboran.
 # Versi hapus-otomatis menghapus dirinya (di folder mana pun) setelah data terkirim atau
-# tersimpan di cadangan_scan.csv. Versi TETAP tidak pernah menghapus dirinya.
+# tersimpan di cadangan_scan_<NamaPC>.csv. Versi TETAP tidak pernah menghapus dirinya.
 $server = '__SERVER__'
 $token  = '__TOKEN__'
 $hapus  = '__HAPUS__'
@@ -400,16 +400,18 @@ function kirim($data) {
   return $false
 }
 $folder = Split-Path $env:SELF
-$cadangan = Join-Path $folder 'cadangan_scan.csv'
+$nmFile = ($env:COMPUTERNAME -replace '[^A-Za-z0-9_-]', '_')
+$cadangan = Join-Path $folder "cadangan_scan_$nmFile.csv"
 
-# Kirim dulu sisa cadangan dari pemakaian tanpa internet. Dihapus hanya bila semua baris terkirim.
-if (Test-Path $cadangan) {
+# Kirim dulu sisa cadangan (cadangan_scan*.csv, termasuk nama lama) dari pemakaian tanpa internet.
+# Berkas dihapus hanya bila semua barisnya terkirim.
+foreach ($berkas in @(Get-ChildItem -LiteralPath $folder -Filter 'cadangan_scan*.csv' -File)) {
   $sisa = 0
-  foreach ($baris in @(Import-Csv $cadangan)) {
+  foreach ($baris in @(Import-Csv $berkas.FullName)) {
     $h = @{}; $baris.PSObject.Properties | ForEach-Object { $h[$_.Name] = $_.Value }
     if (-not (kirim $h)) { $sisa++ }
   }
-  if ($sisa -eq 0) { Remove-Item $cadangan -Force; Write-Host 'Cadangan lama terkirim dan dihapus.' }
+  if ($sisa -eq 0) { Remove-Item $berkas.FullName -Force; Write-Host "Cadangan $($berkas.Name) terkirim dan dihapus." }
 }
 
 $aman = $false; $terkirim = $false

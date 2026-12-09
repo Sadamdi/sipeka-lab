@@ -141,6 +141,13 @@ if not data:
     sys.exit("Database masih kosong: belum ada komputer yang dipindai.")
 apl, harian = ambil("scan_app.csv"), ambil("scan_harian.csv")
 hari_app = ambil("scan_app_harian.csv")
+_dobel = {n for n in (d["nama_komputer"] for d in data) if sum(
+    x["nama_komputer"] == n for x in data) > 1}
+LABEL = {d["id_perangkat"]: (f"{d['nama_komputer']} (SN {d['nomor_seri'][-4:]})"
+                             if d["nama_komputer"] in _dobel else d["nama_komputer"]) for d in data}
+for _daftar in (data, apl, harian, hari_app):
+    for _x in _daftar:
+        _x["nama_komputer"] = LABEL.get(_x["id_perangkat"], _x["nama_komputer"])
 
 uas = Path(sys.argv[1])
 wb = load_workbook(uas / "Form_Pengumpulan_Data_Lab.xlsx")

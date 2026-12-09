@@ -137,10 +137,11 @@ def unduh(token: str, db: Session = Depends(get_db)) -> str:
     _cek(token, get_settings().admin_token)
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(["waktu_utc", *FIELDS, *KOLOM])
+    w.writerow(["id_perangkat", "waktu_utc", *FIELDS, *KOLOM])
     for r in db.scalars(select(ScanPerangkat).order_by(ScanPerangkat.lab, ScanPerangkat.id)):
         data = {f: getattr(r, f) for f in FIELDS}
-        w.writerow([r.waktu, *map(_aman, data.values()), *map(_aman, usulan(data, r.waktu.year))])
+        w.writerow([r.id, r.waktu, *map(_aman, data.values()),
+                    *map(_aman, usulan(data, r.waktu.year))])
     return out.getvalue()
 
 
@@ -156,33 +157,39 @@ def _csv(kolom: list[str], baris: list[list[object]]) -> str:
 @router.get("/scan_app.csv", response_class=PlainTextResponse)
 def unduh_app(token: str, db: Session = Depends(get_db)) -> str:
     _cek(token, get_settings().admin_token)
-    q = select(ScanPerangkat.nama_komputer, ScanPerangkat.lab, ScanApp.nama, ScanApp.jam_aktif,
+    q = select(ScanPerangkat.id, ScanPerangkat.nama_komputer,
+               ScanPerangkat.lab, ScanApp.nama, ScanApp.jam_aktif,
                ScanApp.cpu_giga_siklus, ScanApp.baca_mb, ScanApp.tulis_mb).join(
         ScanApp, ScanApp.perangkat_id == ScanPerangkat.id).order_by(
         ScanPerangkat.nama_komputer, ScanApp.jam_aktif.desc())
-    return _csv(["nama_komputer", "lab", "aplikasi", "jam_aktif_30_hari", "cpu_giga_siklus",
+    return _csv(["id_perangkat", "nama_komputer",
+                 "lab", "aplikasi", "jam_aktif_30_hari", "cpu_giga_siklus",
                  "disk_baca_mb", "disk_tulis_mb"], [list(r) for r in db.execute(q)])
 
 
 @router.get("/scan_harian.csv", response_class=PlainTextResponse)
 def unduh_harian(token: str, db: Session = Depends(get_db)) -> str:
     _cek(token, get_settings().admin_token)
-    q = select(ScanPerangkat.nama_komputer, ScanPerangkat.lab, ScanHarian.tanggal,
+    q = select(ScanPerangkat.id, ScanPerangkat.nama_komputer,
+               ScanPerangkat.lab, ScanHarian.tanggal,
                ScanHarian.cpu_giga_siklus, ScanHarian.baca_mb, ScanHarian.tulis_mb,
                ScanHarian.jaringan_mb).join(
         ScanHarian, ScanHarian.perangkat_id == ScanPerangkat.id).order_by(
         ScanPerangkat.nama_komputer, ScanHarian.tanggal)
-    return _csv(["nama_komputer", "lab", "tanggal", "cpu_giga_siklus", "disk_baca_mb",
+    return _csv(["id_perangkat", "nama_komputer",
+                 "lab", "tanggal", "cpu_giga_siklus", "disk_baca_mb",
                  "disk_tulis_mb", "jaringan_mb"], [list(r) for r in db.execute(q)])
 
 
 @router.get("/scan_app_harian.csv", response_class=PlainTextResponse)
 def unduh_app_harian(token: str, db: Session = Depends(get_db)) -> str:
     _cek(token, get_settings().admin_token)
-    q = select(ScanPerangkat.nama_komputer, ScanPerangkat.lab, ScanAppHarian.tanggal,
+    q = select(ScanPerangkat.id, ScanPerangkat.nama_komputer,
+               ScanPerangkat.lab, ScanAppHarian.tanggal,
                ScanAppHarian.nama, ScanAppHarian.jam_aktif, ScanAppHarian.cpu_giga_siklus,
                ScanAppHarian.baca_mb, ScanAppHarian.tulis_mb).join(
         ScanAppHarian, ScanAppHarian.perangkat_id == ScanPerangkat.id).order_by(
         ScanPerangkat.nama_komputer, ScanAppHarian.tanggal, ScanAppHarian.jam_aktif.desc())
-    return _csv(["nama_komputer", "lab", "tanggal", "aplikasi", "jam_aktif", "cpu_giga_siklus",
+    return _csv(["id_perangkat", "nama_komputer",
+                 "lab", "tanggal", "aplikasi", "jam_aktif", "cpu_giga_siklus",
                  "disk_baca_mb", "disk_tulis_mb"], [list(r) for r in db.execute(q)])
