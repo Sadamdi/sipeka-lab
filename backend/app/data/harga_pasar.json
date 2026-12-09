@@ -1,0 +1,10 @@
+{
+  "catatan": "Cuplikan harga listing marketplace Indonesia (bukan harga resmi, tanggal pengambilan tidak seragam). Dipakai hanya sebagai USULAN C5; teknisi atau laboran memutuskan nilai akhir. Perbarui dari sumber nyata sebelum laporan.",
+  "diambil": "2026-12-09",
+  "komponen": {
+    "ssd_256_nvme": {"rp": 400000, "rentang": [318000, 630000], "dasar": "SSD NVMe 256GB, 9 listing Tokopedia Rp318.000-Rp630.000, nilai tengah dibulatkan", "sumber": "https://www.tokopedia.com/it-shoponline/midasforce-ssd-nvme-lightning-max-256gb"},
+    "ram_ddr4_8gb_dimm": {"rp": 400000, "rentang": [372000, 425000], "dasar": "RAM DDR4 8GB 3200 DIMM desktop: Bhinneka Rp372.000, Tokopedia Rp425.000", "sumber": "https://bhinneka.com/kingston-fury-beast-8gb-3200mhz-ddr4-cl16-dimm-1rx8-kf432c16bb-8-sku3337977193"},
+    "hdd_2tb_35": {"rp": 1160000, "rentang": [839900, 1500000], "dasar": "HDD Seagate Barracuda 2TB 3.5 inci: Monotaro Rp839.900, Tokopedia Rp1.160.000-Rp1.500.000", "sumber": "https://www.tokopedia.com/rajahdd/seagate-barracuda-2tb-35-sata3"},
+    "pembersihan_pasta": {"rp": null, "dasar": "Belum ada sumber harga jasa Indonesia. Isi dari teknisi.", "sumber": null}
+  }
+}

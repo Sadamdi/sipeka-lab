@@ -32,7 +32,7 @@ for i, d in enumerate(data, 1):
     spek = f"{d['cpu']}, RAM {d['ram_gb']} GB, {d['disk']}"
     isi = [i, d["nama_komputer"], d["lab"], f"{d['merek']} {d['model']}", spek,
            d["tahun_perkiraan"], d["gejala_terdeteksi"], d["usul_c1"], "", d["usul_c3"],
-           d["usul_c4"], "", "", d["waktu_utc"][:10]]
+           d["usul_c4"], d["usul_c5"], "Usulan pindai (konfirmasi laboran)", d["waktu_utc"][:10]]
     for k, v in enumerate(isi, 1):
         if isinstance(v, str) and v.isdigit():
             v = int(v)
@@ -49,4 +49,4 @@ for d in data:
 keluar = uas / f"Data_Lab_{datetime.now():%d%b_%H%M}.xlsx"
 wb.save(keluar)
 print(f"{len(data)} komputer disimpan ke {keluar}")
-print("Isi sendiri C2 dan C5, lalu minta laboran memeriksa C1, C3, C4.")
+print("Isi sendiri C2. C1, C3, C4, C5 adalah usulan: minta laboran/teknisi memeriksa.")

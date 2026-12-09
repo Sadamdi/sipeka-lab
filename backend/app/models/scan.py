@@ -25,7 +25,10 @@ FIELDS = ("lab", "nama_komputer", "merek", "model", "nomor_seri", "cpu", "ram_gb
           "gpu",
           "volume",
           "inti_cpu",
-          "hak_admin", "app_crash_30_hari", "os_install")
+          "hak_admin", "app_crash_30_hari", "os_install",
+          "beban_cpu_rata", "beban_cpu_maks", "beban_ram_persen", "beban_disk_persen",
+          "beban_gpu_persen",
+          "app_top_cpu", "app_top_ram", "app_sering_dipakai", "boot_30_hari", "mac", "uuid")
 
 
 class ScanPerangkat(Base):
@@ -71,3 +74,14 @@ class ScanPerangkat(Base):
     hak_admin: Mapped[str] = mapped_column(String(20), default="")
     app_crash_30_hari: Mapped[str] = mapped_column(String(20), default="")
     os_install: Mapped[str] = mapped_column(String(20), default="")
+    beban_cpu_rata: Mapped[str] = mapped_column(String(60), default="")
+    beban_cpu_maks: Mapped[str] = mapped_column(String(60), default="")
+    beban_ram_persen: Mapped[str] = mapped_column(String(60), default="")
+    beban_disk_persen: Mapped[str] = mapped_column(String(60), default="")
+    beban_gpu_persen: Mapped[str] = mapped_column(String(60), default="")
+    boot_30_hari: Mapped[str] = mapped_column(String(60), default="")
+    mac: Mapped[str] = mapped_column(String(60), default="")
+    uuid: Mapped[str] = mapped_column(String(60), default="")
+    app_top_cpu: Mapped[str] = mapped_column(Text, default="")
+    app_top_ram: Mapped[str] = mapped_column(Text, default="")
+    app_sering_dipakai: Mapped[str] = mapped_column(Text, default="")

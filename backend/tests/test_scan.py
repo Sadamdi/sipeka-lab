@@ -1,3 +1,5 @@
+import uuid
+
 from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
@@ -9,9 +11,22 @@ def test_scan_butuh_token_dan_tidak_dobel(monkeypatch):
     monkeypatch.setattr(get_settings(), "admin_token", "baca")
     c = TestClient(app)
     assert c.post("/api/scan", data={"token": "x"}).status_code == 401
-    data = {"token": "tulis", "nomor_seri": "T-1", "nama_komputer": "PC-TES", "lab": "=1+1"}
+    nama = f"PC-TES-{uuid.uuid4().hex[:8]}"
+    data = {"token": "tulis", "nomor_seri": "T-1", "nama_komputer": nama, "lab": "=1+1"}
     ids = {c.post("/api/scan", data=data).json()["id"] for _ in range(2)}
     assert len(ids) == 1
     csv_text = c.get("/api/scan.csv", params={"token": "baca"}).text
-    assert csv_text.count("PC-TES") == 1 and "'=1+1" in csv_text
+    assert csv_text.count(nama) == 1 and "'=1+1" in csv_text
     assert c.get("/api/scan.csv", params={"token": "tulis"}).status_code == 401
+
+
+def test_pc_beda_dengan_kunci_sama_tidak_menimpa(monkeypatch):
+    monkeypatch.setattr(get_settings(), "ingest_token", "tulis")
+    c = TestClient(app)
+    nama = f"PC-BEDA-{uuid.uuid4().hex[:8]}"
+    dasar = {"token": "tulis", "nama_komputer": nama, "mac": "AA", "uuid": "U", "nomor_seri": "S"}
+    a = c.post("/api/scan", data={**dasar, "model": "HP", "cpu": "i7"}).json()
+    b = c.post("/api/scan", data={**dasar, "model": "HP", "cpu": "i7", "ram_gb": "16"}).json()
+    k = c.post("/api/scan", data={**dasar, "model": "Dell", "cpu": "i5"}).json()
+    assert a["id"] == b["id"] and b["status"] == "diperbarui"
+    assert k["id"] != a["id"] and k["status"] == "perangkat_beda_disimpan_baru"

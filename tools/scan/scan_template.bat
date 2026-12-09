@@ -8,7 +8,8 @@ if not "%HASIL%"=="10" exit /b
 (goto) 2>nul & del "%~f0"
 #>
 # SiPeKa Lab: baca info perangkat lalu kirim ke server tim. Tidak mengubah komputer,
-# tidak membaca berkas atau nama pengguna, tidak memasang apa pun. Pakai dengan izin laboran.
+# tidak membaca isi berkas atau nama pengguna, tidak memasang apa pun. Yang dibaca: spesifikasi,
+# kesehatan, beban 20 detik, dan daftar aplikasi yang sering dipakai (nama program saja). Pakai dengan izin laboran.
 # Versi hapus-otomatis menghapus dirinya (di folder mana pun) setelah data terkirim atau
 # tersimpan di cadangan_scan.csv. Versi TETAP tidak pernah menghapus dirinya.
 $server = '__SERVER__'
@@ -116,6 +117,51 @@ $modul = @(wmi Win32_PhysicalMemory | ForEach-Object { '{0}GB {1}MHz' -f [math]:
 $gpu = @(wmi Win32_VideoController | ForEach-Object { $_.Name })
 $volume = @(Get-WmiObject Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { '{0} sisa {1}/{2}GB' -f $_.DeviceID, [math]::Round($_.FreeSpace/1GB), [math]::Round($_.Size/1GB) })
 
+# ---- Beban saat dipindai: sampel 20 detik (CPU, RAM, disk, GPU) dan aplikasi yang paling berat ----
+$sCpu = @(); $sRam = @(); $sDisk = @(); $sGpu = @(); $procCpu = @{}; $procRam = @{}
+$inti = [math]::Max(1, [int]$cs.NumberOfLogicalProcessors)
+Write-Host 'Mengukur beban selama 20 detik...'
+for ($i = 0; $i -lt 10; $i++) {
+  $sCpu += (Get-WmiObject Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime
+  $o = Get-WmiObject Win32_OperatingSystem
+  $sRam += [math]::Round(100 * ($o.TotalVisibleMemorySize - $o.FreePhysicalMemory) / $o.TotalVisibleMemorySize)
+  $sDisk += (Get-WmiObject Win32_PerfFormattedData_PerfDisk_PhysicalDisk -Filter "Name='_Total'").PercentDiskTime
+  $g = @(Get-WmiObject Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine | Where-Object { $_.Name -like '*engtype_3D*' } | Measure-Object -Property UtilizationPercentage -Sum).Sum
+  if ($null -ne $g) { $sGpu += [math]::Min($g, 100) }
+  foreach ($pr in @(Get-WmiObject Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.Name -notin '_Total', 'Idle' })) {
+    $nm = $pr.Name -replace '#\d+$', ''
+    $procCpu[$nm] = [double]$procCpu[$nm] + $pr.PercentProcessorTime / $inti
+    $procRam[$nm] = [double]$procRam[$nm] + $pr.WorkingSetPrivate / 1MB
+  }
+  Start-Sleep -Seconds 2
+}
+function rata($a) { if ($a.Count) { [math]::Round(($a | Measure-Object -Average).Average, 1) } }
+$topCpu = @($procCpu.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 5 | ForEach-Object { '{0} {1}%' -f $_.Name, [math]::Round($_.Value / 10, 1) })
+$topRam = @($procRam.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 5 | ForEach-Object { '{0} {1}MB' -f $_.Name, [math]::Round($_.Value / 10) })
+
+# ---- Aplikasi yang sering dipakai (riwayat UserAssist profil yang menjalankan skrip ini) ----
+function rot13($t) { -join ($t.ToCharArray() | ForEach-Object { $c = [int]$_
+  if ($c -ge 65 -and $c -le 90) { [char](($c - 65 + 13) % 26 + 65) } elseif ($c -ge 97 -and $c -le 122) { [char](($c - 97 + 13) % 26 + 97) } else { $_ } }) }
+$apl = @{}
+foreach ($g in @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist')) {
+  $k = Get-Item (Join-Path $g.PSPath 'Count')
+  foreach ($n in $k.GetValueNames()) {
+    $b = $k.GetValue($n)
+    if ($b -is [byte[]] -and $b.Length -ge 68) {
+      $nama = (rot13 $n) -replace '^.*[\\!]', ''
+      if ($nama -notmatch '^UEME_' -and ($nama -match '\.(exe|lnk)$' -or $nama -match '^[\w.]+_\w+$')) {
+        $e = $apl[$nama]; if (-not $e) { $e = @{ n = 0; ms = 0 }; $apl[$nama] = $e }
+        $e.n += [BitConverter]::ToUInt32($b, 4); $e.ms += [BitConverter]::ToUInt32($b, 12)
+      }
+    }
+  }
+}
+$aplSering = @($apl.GetEnumerator() | Where-Object { $_.Value.ms -gt 0 } | Sort-Object { $_.Value.ms } -Descending | Select-Object -First 8 |
+  ForEach-Object { '{0} {1} jam, {2}x' -f $_.Name, [math]::Round($_.Value.ms / 3600000, 1), $_.Value.n })
+$boot30 = hitung @{LogName='System'; ProviderName='Microsoft-Windows-Kernel-General'; Id=12; StartTime=$sejak}
+$mac = ''; if ($net.Count) { $mac = $net[0].MACAddress }
+$uuid = (wmi Win32_ComputerSystemProduct).UUID
+
 $d = @{
   jam_nyala_minggu = $jam
   disk_smart = ($smart -join '; '); ssd_sehat_persen = (minimal $sehat); disk_jam_nyala = (maksimal $jamDisk)
@@ -124,6 +170,10 @@ $d = @{
   disk_event_30_hari = $errDisk; ram_modul = ($modul -join '; '); gpu = ($gpu -join '; ')
   app_crash_30_hari = $appCrash; os_install = $(if ($os.InstallDate) { ("$($os.InstallDate)").Substring(0,8) })
   volume = ($volume -join '; '); inti_cpu = $cpu.NumberOfCores
+  beban_cpu_rata = (rata $sCpu); beban_cpu_maks = $(if ($sCpu.Count) { ($sCpu | Measure-Object -Maximum).Maximum })
+  beban_ram_persen = (rata $sRam); beban_disk_persen = (rata $sDisk); beban_gpu_persen = (rata $sGpu)
+  app_top_cpu = ($topCpu -join '; '); app_top_ram = ($topRam -join '; '); app_sering_dipakai = ($aplSering -join '; ')
+  boot_30_hari = $boot30; mac = $mac; uuid = $uuid
   hak_admin = $(if ($admin) { 'ya' } else { 'tidak' })
   lab = $lab; nama_komputer = $env:COMPUTERNAME; merek = $cs.Manufacturer; model = $cs.Model
   nomor_seri = $bios.SerialNumber; cpu = "$($cpu.Name)".Trim(); ram_gb = [math]::Round($cs.TotalPhysicalMemory/1GB)

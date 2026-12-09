@@ -1,9 +1,17 @@
 """Usulan awal dari data pindai, dengan aturan tetap. Laboran yang memutuskan nilai akhir.
 
-C2 (dampak praktikum) dan C5 (biaya) tidak bisa diukur dari komputer, jadi tidak diusulkan.
+C2 (dampak praktikum) tidak bisa diukur dari komputer. C5 hanya perkiraan kasar dari
+harga pasar komponen; teknisi yang memastikan.
 """
+import json
+from pathlib import Path
 
-KOLOM = ("tahun_perkiraan", "gejala_terdeteksi", "usul_c1", "usul_c3", "usul_c4")
+KOLOM = ("tahun_perkiraan", "gejala_terdeteksi", "usul_c1", "usul_c3", "usul_c4",
+         "biaya_estimasi_rp", "usul_c5", "dasar_biaya", "rata_jam_per_hari_seumur")
+
+_BERKAS = Path(__file__).resolve().parents[1] / "data" / "harga_pasar.json"
+HARGA = json.loads(_BERKAS.read_text(encoding="utf-8"))["komponen"]
+ABAIKAN_PERANGKAT = ("System Firmware",)  # status bawaan Windows, bukan kerusakan
 
 
 def _angka(v: str) -> float | None:
@@ -21,8 +29,10 @@ def usulan(d: dict[str, str], tahun_pindai: int) -> list[object]:
             or "akan gagal" in d.get("disk_smart", ""):
         gejala.append("disk bermasalah")
         tingkat = 4
-    if d.get("perangkat_error"):
-        gejala.append("perangkat error: " + d["perangkat_error"])
+    rusak = [x.strip() for x in d.get("perangkat_error", "").split(";")
+             if x.strip() and x.strip() not in ABAIKAN_PERANGKAT]
+    if rusak:
+        gejala.append("perangkat error: " + "; ".join(rusak))
         tingkat = max(tingkat, 3)
     crash = _angka(d.get("crash_30_hari", "")) or 0
     if crash:
@@ -65,4 +75,29 @@ def usulan(d: dict[str, str], tahun_pindai: int) -> list[object]:
         usia = tahun_pindai - tahun
         c4 = 1 if usia <= 1 else 2 if usia <= 3 else 3 if usia <= 5 else 4 if usia <= 7 else 5
 
-    return [tahun or "", "; ".join(gejala) or "tidak terdeteksi", tingkat, c3, c4]
+    biaya, dasar = _biaya(d, sehat)
+    c5 = 1 if biaya <= 100_000 else 2 if biaya <= 300_000 else 3 if biaya <= 750_000 else \
+        4 if biaya <= 1_500_000 else 5
+    jam_disk = _angka(d.get("disk_jam_nyala", ""))
+    seumur = ""
+    if tahun and jam_disk is not None:
+        hari = max((tahun_pindai - tahun) * 365, 1)
+        seumur = round(jam_disk / hari, 1)
+    return [tahun or "", "; ".join(gejala) or "tidak terdeteksi", tingkat, c3, c4,
+            biaya, c5, dasar, seumur]
+
+
+def _biaya(d: dict[str, str], sehat: float | None) -> tuple[int, str]:
+    """Jumlah harga komponen yang kemungkinan diganti. Tanpa gejala: biaya pemeliharaan (0)."""
+    total, dasar = 0, []
+    disk_bermasalah = (
+        (sehat is not None and sehat < 50)
+        or (_angka(d.get("disk_error_media", "")) or 0)
+        or (_angka(d.get("disk_event_30_hari", "")) or 0)
+        or "akan gagal" in d.get("disk_smart", ""))
+    if disk_bermasalah:
+        total += HARGA["ssd_256_nvme"]["rp"]
+        dasar.append(f"ganti SSD 256GB ~Rp{HARGA['ssd_256_nvme']['rp']:,}".replace(",", "."))
+    if not dasar:
+        return 0, "tidak ada komponen yang terdeteksi perlu diganti (biaya jasa belum ada sumber)"
+    return total, "; ".join(dasar) + " (harga pasar, perlu konfirmasi teknisi)"
