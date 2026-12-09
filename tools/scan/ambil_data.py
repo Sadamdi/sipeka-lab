@@ -250,7 +250,7 @@ KOMPUTER = sorted({d["nama_komputer"] for d in data})
 hari_app = [h for h in hari_app if aplikasi_pengguna(h["aplikasi"])]
 
 # ---- Per Jam (data mentah per jam per PC) ----
-pj = wb.create_sheet("Per Jam")
+pj = wb.create_sheet("Data Per Jam")
 judul(pj, "Pemakaian per Jam per PC",
       "Jam = zona waktu PC, dari catatan SRUM. Menumpuk tiap PC dipindai. Filter kolom Komputer/Tanggal.", 9)
 isi = [[j["nama_komputer"], j["jam"][:10], j["jam"][11:13], angka(j["cpu_giga_siklus"]),
@@ -266,7 +266,7 @@ if isi:
     redup(pj, "I", 5, akhir_pj)
 
 # ---- Top Aplikasi ----
-ta = wb.create_sheet("Top Aplikasi")
+ta = wb.create_sheet("Data Top App")
 judul(ta, "Aplikasi Teratas per PC (30 hari, pindai terbaru)",
       "Proses sistem Windows disaring. Pilih PC lewat filter kolom Komputer, atau sheet Detail PC.", 8)
 per_pc: dict[str, list[dict[str, str]]] = {}
@@ -292,7 +292,7 @@ if isi:
     redup(ta, "H", 5, akhir_ta)
 
 # ---- Riwayat Aplikasi (per hari per aplikasi) ----
-ra = wb.create_sheet("Riwayat Aplikasi")
+ra = wb.create_sheet("Data Riwayat App")
 judul(ra, "Riwayat Aplikasi per Hari (semua PC)",
       "Filter kolom Komputer/Tanggal, atau sheet Detail PC. Menumpuk tiap PC dipindai.", 10)
 isi, rank = [], {}
@@ -316,7 +316,7 @@ if isi:
     redup(ra, "J", 5, akhir_ra)
 
 # ---- Riwayat Harian (per PC per hari, terbaru di atas) ----
-rh = wb.create_sheet("Riwayat Harian")
+rh = wb.create_sheet("Data Riwayat Harian")
 judul(rh, "Riwayat Pemakaian Harian per PC",
       "Menumpuk tiap PC dipindai ulang (SRUM hanya menyimpan ~30-60 hari, jadi pindai rutin).", 9)
 per_tgl: dict[tuple[str, str], list[dict[str, str]]] = {}
@@ -407,8 +407,8 @@ for h_ in range(24):
     for k, kol in zip((2, 3, 4, 5), "DEFG"):
         c = dp.cell(r, k, f"=SUMIFS({rng('Per Jam', kol, akhir_pj)},{rng('Per Jam', 'I', akhir_pj)},{kunci})")
         c.border, c.number_format = TIPIS, "#,##0.0"
-    c = dp.cell(r, 6, f'=IFERROR(INDEX({rng("Per Jam", "H", akhir_pj)},'
-                      f'MATCH({kunci},{rng("Per Jam", "I", akhir_pj)},0)),"")')
+    c = dp.cell(r, 6, f'=IFERROR(INDEX({rng("Data Per Jam", "H", akhir_pj)},'
+                      f'MATCH({kunci},{rng("Data Per Jam", "I", akhir_pj)},0)),"")')
     c.border = TIPIS
 dp.conditional_formatting.add("B11:B34", DataBarRule(start_type="num", start_value=0, end_type="max",
                                                      color=AKSEN))
@@ -419,26 +419,26 @@ for n in range(1, 11):
     kunci = f'$C$4&"|"&$C$5&"|{n}"'
     dp.cell(r, 8, n).border = TIPIS
     for k, kol in zip(range(9, 14), "EFGHI"):
-        dp.cell(r, k, f'=IFERROR(INDEX({rng("Riwayat Aplikasi", kol, akhir_ra)},'
-                      f'MATCH({kunci},{rng("Riwayat Aplikasi", "J", akhir_ra)},0)),"")').border = TIPIS
+        dp.cell(r, k, f'=IFERROR(INDEX({rng("Data Riwayat App", kol, akhir_ra)},'
+                      f'MATCH({kunci},{rng("Data Riwayat App", "J", akhir_ra)},0)),"")').border = TIPIS
 for n in range(1, 16):
     r = 25 + n
     kunci = f'$C$4&"|{n}"'
     dp.cell(r, 8, n).border = TIPIS
     for k, kol in zip(range(9, 14), "CDEFG"):
-        dp.cell(r, k, f'=IFERROR(INDEX({rng("Top Aplikasi", kol, akhir_ta)},'
-                      f'MATCH({kunci},{rng("Top Aplikasi", "H", akhir_ta)},0)),"")').border = TIPIS
+        dp.cell(r, k, f'=IFERROR(INDEX({rng("Data Top App", kol, akhir_ta)},'
+                      f'MATCH({kunci},{rng("Data Top App", "H", akhir_ta)},0)),"")').border = TIPIS
 kepala_biru(dp, 45, 1, ["Tanggal", "CPU (G siklus)", "Baca (GB)", "Tulis (GB)", "Jaringan (GB)",
                         "5 aplikasi teratas"])
 for n in range(1, 91):
     r = 45 + n
-    m = f'MATCH($C$4&"|{n}",{rng("Riwayat Harian", "I", akhir_h)},0)'
-    dp.cell(r, 1, f'=IFERROR(INDEX({rng("Riwayat Harian", "B", akhir_h)},{m})&" "&'
-                  f'INDEX({rng("Riwayat Harian", "C", akhir_h)},{m}),"")').border = TIPIS
+    m = f'MATCH($C$4&"|{n}",{rng("Data Riwayat Harian", "I", akhir_h)},0)'
+    dp.cell(r, 1, f'=IFERROR(INDEX({rng("Data Riwayat Harian", "B", akhir_h)},{m})&" "&'
+                  f'INDEX({rng("Data Riwayat Harian", "C", akhir_h)},{m}),"")').border = TIPIS
     for k, kol in zip(range(2, 6), "DEFG"):
-        c = dp.cell(r, k, f'=IFERROR(INDEX({rng("Riwayat Harian", kol, akhir_h)},{m}),"")')
+        c = dp.cell(r, k, f'=IFERROR(INDEX({rng("Data Riwayat Harian", kol, akhir_h)},{m}),"")')
         c.border, c.number_format = TIPIS, "#,##0.0"
-    dp.cell(r, 6, f'=IFERROR(INDEX({rng("Riwayat Harian", "H", akhir_h)},{m}),"")').border = TIPIS
+    dp.cell(r, 6, f'=IFERROR(INDEX({rng("Data Riwayat Harian", "H", akhir_h)},{m}),"")').border = TIPIS
 for kol, w in zip("ABCDEFGHIJKLMN", [20, 15, 13, 13, 14, 62, 3, 5, 34, 11, 10, 11, 11, 3]):
     dp.column_dimensions[kol].width = w
 dp.sheet_view.showGridLines = False
@@ -454,6 +454,67 @@ for judul_g, kol_a, kol_b, baris_a, baris_b, jangkar in (
     if kol_a == kol_b:
         g.legend = None
     dp.add_chart(g, jangkar)
+
+
+# ---- Tampilan per PC: tiap tab punya pilihan PC (dan tanggal) ----
+def tampilan(nama, judul_t, sub, kepala_k, lebar, jml, sumber, akhir_s, kol_kunci, kolom, kunci, pakai_tgl):
+    v = wb.create_sheet(nama, 2)
+    judul(v, judul_t, sub, len(kepala_k) + 1)
+    v.cell(4, 1, "Pilih PC").font = Font(bold=True, color=GELAP)
+    pilihan = [(4, pc0)] + ([(5, tgl0)] if pakai_tgl else [])
+    for r, nilai in pilihan:
+        v.merge_cells(start_row=r, start_column=2, end_row=r, end_column=4)
+        c = v.cell(r, 2, nilai)
+        c.fill, c.font, c.number_format = PatternFill("solid", fgColor="FFF3B0"), Font(bold=True, size=12), "@"
+        c.border = TIPIS
+    if pakai_tgl:
+        v.cell(5, 1, "Pilih tanggal").font = Font(bold=True, color=GELAP)
+    d1 = DataValidation(type="list", formula1=f"=Daftar!$A$1:$A${max(len(KOMPUTER), 1)}", allow_blank=False)
+    v.add_data_validation(d1)
+    d1.add("B4")
+    if pakai_tgl:
+        d2 = DataValidation(type="list", formula1=f"=Daftar!$B$1:$B${max(len(tanggal_semua), 1)}", allow_blank=False)
+        v.add_data_validation(d2)
+        d2.add("B5")
+    kepala_biru(v, 7, 1, kepala_k)
+    for n in range(1, jml + 1):
+        r = 7 + n
+        m = f"MATCH({kunci(n)},{rng(sumber, kol_kunci, akhir_s)},0)"
+        for k, (kol, fmt) in enumerate(kolom, 1):
+            if kol == "#":
+                c = v.cell(r, k, n)
+            else:
+                c = v.cell(r, k, f'=IFERROR(INDEX({rng(sumber, kol, akhir_s)},{m}),"")')
+            c.border = TIPIS
+            if fmt:
+                c.number_format = fmt
+    for k, w in enumerate(lebar, 1):
+        v.column_dimensions[get_column_letter(k)].width = w
+    v.freeze_panes = "A8"
+    v.sheet_view.showGridLines = False
+    return v
+
+
+tampilan("Top Aplikasi", "Aplikasi Teratas per PC (30 hari)", "Pilih PC di kotak kuning. Proses sistem disaring.",
+         ["#", "Aplikasi", "Jam aktif", "CPU (G siklus)", "Baca (GB)", "Tulis (GB)"], [16, 40, 12, 14, 12, 12], 20,
+         "Data Top App", akhir_ta, "H", [("#", ""), ("C", ""), ("D", "0.0"), ("E", "#,##0.0"), ("F", "0.00"), ("G", "0.00")],
+         lambda n: f'$B$4&"|{n}"', False)
+tampilan("Riwayat Aplikasi", "Riwayat Aplikasi per Hari", "Pilih PC dan tanggal di kotak kuning.",
+         ["#", "Aplikasi", "Jam aktif", "CPU (G siklus)", "Baca (GB)", "Tulis (GB)"], [16, 40, 12, 14, 12, 12], 40,
+         "Data Riwayat App", akhir_ra, "J", [("#", ""), ("E", ""), ("F", "0.0"), ("G", "#,##0.0"), ("H", "0.00"), ("I", "0.00")],
+         lambda n: f'$B$4&"|"&$B$5&"|{n}"', True)
+tampilan("Riwayat Harian", "Riwayat Pemakaian Harian", "Pilih PC di kotak kuning; terbaru di atas.",
+         ["Tanggal", "Hari", "CPU (G siklus)", "Baca (GB)", "Tulis (GB)", "Jaringan (GB)", "5 aplikasi teratas"],
+         [20, 12, 14, 12, 12, 13, 80], 90, "Data Riwayat Harian", akhir_h, "I",
+         [("B", ""), ("C", ""), ("D", "#,##0"), ("E", "0.00"), ("F", "0.00"), ("G", "0.00"), ("H", "")],
+         lambda n: f'$B$4&"|{n}"', False)
+tampilan("Per Jam", "Pemakaian per Jam", "Pilih PC dan tanggal di kotak kuning.",
+         ["Jam", "CPU (G siklus)", "Baca (MB)", "Tulis (MB)", "Jaringan (MB)", "Aplikasi teratas jam itu"],
+         [16, 14, 12, 12, 12, 70], 24, "Data Per Jam", akhir_pj, "I",
+         [("C", "00"), ("D", "#,##0.0"), ("E", "#,##0.0"), ("F", "#,##0.0"), ("G", "#,##0.0"), ("H", "")],
+         lambda n: f'$B$4&"|"&$B$5&" {n - 1:02d}"', True)
+for _n in ("Data Per Jam", "Data Top App", "Data Riwayat App", "Data Riwayat Harian"):
+    wb[_n].sheet_state = "hidden"
 
 # ---- Hasil lengkap ----
 mentah = wb.create_sheet("Hasil Pindai Lengkap")
