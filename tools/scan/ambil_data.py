@@ -104,12 +104,36 @@ def perlu_perhatian(d: dict[str, str]) -> bool:
 JADWAL = "'Jadwal Praktikum'"
 
 
+def c2_dari_pemakaian(pc: str) -> tuple[int | str, str]:
+    """Usulan C2 dari riwayat harian: porsi hari yang memakai aplikasi praktikum/ujian >= 0,5 jam."""
+    per_hari: dict[str, float] = {}
+    semua = set()
+    for h in hari_app:
+        if h["nama_komputer"] != pc:
+            continue
+        semua.add(h["tanggal"])
+        if any(k in h["aplikasi"].lower() for k in KATA_PRAKTIKUM):
+            per_hari[h["tanggal"]] = per_hari.get(h["tanggal"], 0) + (angka(h["jam_aktif"]) or 0)
+    if not semua:
+        return "", "belum ada riwayat aplikasi per hari"
+    aktif = sum(1 for v in per_hari.values() if v >= 0.5)
+    porsi = aktif / len(semua)
+    nilai = 1 if aktif == 0 else 2 if porsi < 0.2 else 3 if porsi < 0.4 else 4 if porsi < 0.6 else 5
+    return nilai, f"app praktikum dipakai {aktif} dari {len(semua)} hari ({porsi:.0%})"
+
+
 def rumus_c2(r: int) -> str:
     """Usulan C2 dari Jadwal Praktikum: rasio mahasiswa terbesar / jumlah PC lab. Kosong bila belum diisi."""
     mhs = f"_xlfn.MAXIFS({JADWAL}!$E$5:$E$54,{JADWAL}!$A$5:$A$54,C{r})"
     pc = f"_xlfn.MAXIFS({JADWAL}!$F$5:$F$54,{JADWAL}!$A$5:$A$54,C{r})"
     return (f'=IF(OR({mhs}=0,{pc}=0),"",IF({mhs}/{pc}<=0.8,2,IF({mhs}/{pc}<=1,3,'
             f'IF({mhs}/{pc}<=1.3,4,5))))')
+
+
+def rumus_c2_gabung(r: int, cadangan: object) -> str:
+    """Jadwal Praktikum dipakai bila terisi; bila tidak, usulan dari pemakaian harian."""
+    jadwal = rumus_c2(r)[1:]
+    return f'=IF({jadwal}<>"",{jadwal},{cadangan if cadangan != "" else chr(34) * 2})'
 
 
 data = ambil("scan.csv")
@@ -130,7 +154,7 @@ for i, d in enumerate(data, 1):
         if isinstance(v, str) and v.isdigit():
             v = int(v)
         if v == "=C2FORMULA":
-            v = rumus_c2(i + 1)
+            v = rumus_c2_gabung(i + 1, c2_dari_pemakaian(d["nama_komputer"])[0])
         c = ws.cell(i + 1, k, v)
         c.border = Border(*[Side(style="thin")] * 4)
         c.alignment = Alignment(wrap_text=True, vertical="top")
@@ -154,7 +178,8 @@ judul(rs, "Ringkasan Kondisi PC Laboratorium", f"Dibuat {datetime.now():%d %b %Y
       f"{len(data)} pindai. Nilai C1/C3/C4 = usulan, perlu konfirmasi teknisi.", 17)
 kepala = ["No", "Komputer", "Lab", "Model", "Tahun", "SSD sehat %", "Suhu disk °C", "Sisa C GB",
           "Beban CPU %", "RAM terpakai %", "Baca disk GB/hari", "Tulis disk GB/hari",
-          "Mati paksa/crash", "Gejala terdeteksi", "C1", "C3", "C4", "Bukti pemakaian praktikum"]
+          "Mati paksa/crash", "Gejala terdeteksi", "C1", "C3", "C4", "Bukti pemakaian praktikum",
+          "Dasar usulan C2"]
 isi = []
 for i, d in enumerate(data, 1):
     isi.append([i, d["nama_komputer"], d["lab"], f"{d['merek']} {d['model']}",
@@ -163,9 +188,9 @@ for i, d in enumerate(data, 1):
                 angka(d["srum_disk_baca_gb_hari"]), angka(d["srum_disk_tulis_gb_hari"]),
                 f"{d['crash_30_hari'] or 0} crash / {d['bsod_30_hari'] or 0} BSOD",
                 d["gejala_terdeteksi"], angka(d["usul_c1"]), angka(d["usul_c3"]),
-                angka(d["usul_c4"]), bukti_praktikum(d["app_sering_dipakai"])])
+                angka(d["usul_c4"]), bukti_praktikum(d["app_sering_dipakai"]), c2_dari_pemakaian(d["nama_komputer"])[1]])
 akhir = tabel(rs, 4, kepala, isi,
-              [5, 16, 10, 28, 8, 10, 10, 10, 10, 11, 12, 12, 16, 44, 6, 6, 6, 40])
+              [5, 16, 10, 28, 8, 10, 10, 10, 10, 11, 12, 12, 16, 44, 6, 6, 6, 40, 36])
 rs.freeze_panes = "C5"
 rs.auto_filter.ref = f"A4:{get_column_letter(len(kepala))}{akhir}"
 cf = rs.conditional_formatting
@@ -422,4 +447,4 @@ keluar = uas / f"Data_Lab_{datetime.now():%d%b_%H%M}.xlsx"
 wb.save(keluar)
 print(f"{len(data)} komputer, {len(hari_app)} baris aplikasi-per-hari, {len(harian)} baris harian"
       f" -> {keluar}")
-print("C2 otomatis dari sheet Jadwal Praktikum (isi dulu). C1, C3, C4, C5 usulan: konfirmasi laboran.")
+print("C2: dari Jadwal Praktikum bila diisi, jika tidak dari pemakaian harian. Semua usulan: konfirmasi laboran.")

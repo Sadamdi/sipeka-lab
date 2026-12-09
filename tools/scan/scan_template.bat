@@ -379,11 +379,25 @@ if ($srumSemua) { Write-Host ('  srum_semua_app   {0} aplikasi, srum_harian {1} 
 
 try { [Net.ServicePointManager]::SecurityProtocol = 3072 } catch {}
 function kirim($data) {
-  $form = New-Object System.Collections.Specialized.NameValueCollection
-  $form.Add('token', $token)
-  foreach ($k in $data.Keys) { $form.Add($k, "$($data[$k])") }
-  try { [void](New-Object Net.WebClient).UploadValues($server, $form); return $true }
-  catch { $script:err = $_.Exception.Message; return $false }
+  try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+  $berat = 'srum_semua_app', 'srum_harian_app', 'srum_harian'
+  # Percobaan 1-3: data penuh. Percobaan 4: tanpa rincian aplikasi (kalau jaringan lab membatasi ukuran kiriman).
+  for ($coba = 1; $coba -le 4; $coba++) {
+    $form = New-Object System.Collections.Specialized.NameValueCollection
+    $form.Add('token', $token)
+    foreach ($k in $data.Keys) { if ($coba -eq 4 -and $k -in $berat) { continue }; $form.Add($k, "$($data[$k])") }
+    try {
+      $wc = New-Object Net.WebClient
+      [void]$wc.UploadValues($server, $form)
+      if ($coba -eq 4) { Write-Host 'Terkirim TANPA rincian aplikasi per hari (kiriman penuh ditolak jaringan).' -ForegroundColor Yellow }
+      return $true
+    } catch {
+      $script:err = $_.Exception.Message
+      Write-Host "Kirim percobaan $coba gagal: $script:err" -ForegroundColor Yellow
+      Start-Sleep -Seconds 3
+    }
+  }
+  return $false
 }
 $folder = Split-Path $env:SELF
 $cadangan = Join-Path $folder 'cadangan_scan.csv'
