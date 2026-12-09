@@ -25,6 +25,13 @@ copy .env.example .env
 .venv\Scripts\python -m uvicorn app.main:app --reload
 ```
 
+Isi awal (sekali saja): kriteria, skala, lalu akun admin (kata sandi ditanyakan, minimal 8 karakter).
+
+```powershell
+.venv\Scripts\python -m app.db.seed kriteria
+.venv\Scripts\python -m app.db.seed pengguna admin "Nama Admin" admin
+```
+
 Dokumentasi API otomatis: http://localhost:8000/docs
 
 Frontend (terminal 2):
