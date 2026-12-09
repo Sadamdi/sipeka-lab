@@ -4,6 +4,7 @@ C2 (dampak praktikum) tidak bisa diukur dari komputer. C5 hanya perkiraan kasar 
 harga pasar komponen; teknisi yang memastikan.
 """
 import json
+import re
 from pathlib import Path
 
 KOLOM = ("tahun_perkiraan", "gejala_terdeteksi", "usul_c1", "usul_c3", "usul_c4",
@@ -11,7 +12,7 @@ KOLOM = ("tahun_perkiraan", "gejala_terdeteksi", "usul_c1", "usul_c3", "usul_c4"
 
 _BERKAS = Path(__file__).resolve().parents[1] / "data" / "harga_pasar.json"
 HARGA = json.loads(_BERKAS.read_text(encoding="utf-8"))["komponen"]
-ABAIKAN_PERANGKAT = ("System Firmware",)  # status bawaan Windows, bukan kerusakan
+ABAIKAN_PERANGKAT = ("System Firmware", "Personal Area Network")  # bawaan/virtual Windows
 
 
 def _angka(v: str) -> float | None:
@@ -30,9 +31,13 @@ def usulan(d: dict[str, str], tahun_pindai: int) -> list[object]:
         gejala.append("disk bermasalah")
         tingkat = 4
     rusak = [x.strip() for x in d.get("perangkat_error", "").split(";")
-             if x.strip() and x.strip() not in ABAIKAN_PERANGKAT]
+             if x.strip() and not any(a in x for a in ABAIKAN_PERANGKAT)]
     if rusak:
         gejala.append("perangkat error: " + "; ".join(rusak))
+        tingkat = max(tingkat, 3)
+    paksa = max([int(m) for m in re.findall(r"mati paksa (\d+)", d.get("disk_smart", ""))] or [0])
+    if paksa >= 200:
+        gejala.append(f"SSD mati paksa {paksa} kali (listrik sering diputus/tombol power)")
         tingkat = max(tingkat, 3)
     crash = _angka(d.get("crash_30_hari", "")) or 0
     if crash:

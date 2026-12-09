@@ -1,6 +1,7 @@
-"""Unduh hasil pindai dan masukkan ke formulir Excel. Berkas baru tiap kali, isian lama aman.
+"""Unduh hasil pindai dan buat Excel rapi + dashboard. Berkas baru tiap kali, isian lama aman.
 
 Pakai: python tools/scan/ambil_data.py <folder_UAS>
+Isi: Dashboard, Ringkasan PC, Data Unit (formulir), Top Aplikasi, Riwayat Harian, Hasil Pindai Lengkap.
 """
 import csv
 import io
@@ -12,18 +13,87 @@ from datetime import datetime
 from pathlib import Path
 
 from openpyxl import load_workbook
-from openpyxl.styles import Alignment, Border, Font, Side
+from openpyxl.chart import BarChart, LineChart, Reference
+from openpyxl.formatting.rule import CellIsRule, DataBarRule
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 
 ROOT = Path(__file__).resolve().parents[2]
 baris_env = (ROOT / "backend" / ".env").read_text().splitlines()
 env = dict(x.split("=", 1) for x in baris_env if "=" in x)
-dasar = os.environ.get("SIPEKA_URL", "https://sipeka-lab.vercel.app")
-url = f"{dasar}/api/scan.csv?" + urllib.parse.urlencode({"token": env["ADMIN_TOKEN"]})
-permintaan = urllib.request.Request(url, headers={"User-Agent": "sipeka-lab"})
-with urllib.request.urlopen(permintaan, timeout=60) as r:
-    data = list(csv.DictReader(io.StringIO(r.read().decode("utf-8"))))
+DASAR = os.environ.get("SIPEKA_URL", "https://sipeka-lab.vercel.app")
+GELAP, AKSEN, MUDA, ABU = "1F3A5F", "2F80ED", "EAF2FF", "F5F7FA"
+TIPIS = Border(*[Side(style="thin", color="D0D7E2")] * 4)
+
+
+def ambil(jalur: str) -> list[dict[str, str]]:
+    url = f"{DASAR}/api/{jalur}?" + urllib.parse.urlencode({"token": env["ADMIN_TOKEN"]})
+    req = urllib.request.Request(url, headers={"User-Agent": "sipeka-lab"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return list(csv.DictReader(io.StringIO(r.read().decode("utf-8"))))
+
+
+def angka(v: str) -> float | None:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def judul(ws, teks: str, sub: str, lebar: int) -> None:
+    ws.sheet_view.showGridLines = False
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=lebar)
+    ws.cell(1, 1, teks).font = Font(name="Calibri", size=18, bold=True, color="FFFFFF")
+    ws.cell(1, 1).fill = PatternFill("solid", fgColor=GELAP)
+    ws.cell(1, 1).alignment = Alignment(vertical="center", indent=1)
+    ws.row_dimensions[1].height = 34
+    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=lebar)
+    ws.cell(2, 1, sub).font = Font(name="Calibri", size=10, italic=True, color="5A6B85")
+    ws.cell(2, 1).alignment = Alignment(indent=1)
+
+
+def tabel(ws, baris0: int, kepala: list[str], isi: list[list[object]], lebar: list[int]) -> int:
+    for k, h in enumerate(kepala, 1):
+        c = ws.cell(baris0, k, h)
+        c.font = Font(name="Calibri", bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor=AKSEN)
+        c.alignment = Alignment(wrap_text=True, vertical="center", horizontal="center")
+        c.border = TIPIS
+    ws.row_dimensions[baris0].height = 32
+    for i, r in enumerate(isi, 1):
+        for k, v in enumerate(r, 1):
+            c = ws.cell(baris0 + i, k, v)
+            c.border = TIPIS
+            c.font = Font(name="Calibri", size=10)
+            c.alignment = Alignment(wrap_text=True, vertical="top")
+            if i % 2 == 0:
+                c.fill = PatternFill("solid", fgColor=ABU)
+    for k, w in enumerate(lebar, 1):
+        ws.column_dimensions[get_column_letter(k)].width = w
+    return baris0 + len(isi)
+
+
+def kartu(ws, kolom: int, label: str, nilai: object) -> None:
+    ws.merge_cells(start_row=4, start_column=kolom, end_row=4, end_column=kolom + 1)
+    ws.merge_cells(start_row=5, start_column=kolom, end_row=5, end_column=kolom + 1)
+    a, b = ws.cell(4, kolom, label), ws.cell(5, kolom, nilai)
+    a.font = Font(name="Calibri", size=10, color="5A6B85", bold=True)
+    b.font = Font(name="Calibri", size=22, bold=True, color=GELAP)
+    isian = PatternFill("solid", fgColor=MUDA)
+    for c in (a, b, ws.cell(4, kolom + 1), ws.cell(5, kolom + 1)):
+        c.fill = isian
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    ws.row_dimensions[5].height = 38
+
+
+def perlu_perhatian(d: dict[str, str]) -> bool:
+    return d["gejala_terdeteksi"] not in ("", "tidak terdeteksi") or (angka(d["usul_c1"]) or 0) >= 3
+
+
+data = ambil("scan.csv")
 if not data:
     sys.exit("Database masih kosong: belum ada komputer yang dipindai.")
+apl, harian = ambil("scan_app.csv"), ambil("scan_harian.csv")
 
 uas = Path(sys.argv[1])
 wb = load_workbook(uas / "Form_Pengumpulan_Data_Lab.xlsx")
@@ -41,12 +111,153 @@ for i, d in enumerate(data, 1):
         c.alignment = Alignment(wrap_text=True, vertical="top")
         c.font = Font(name="Times New Roman")
 
-mentah = wb.create_sheet("Hasil Pindai Lengkap")
-mentah.append(list(data[0]))
-for d in data:
-    mentah.append(list(d.values()))
+merah = PatternFill("solid", bgColor="F8B4B4")
+kuning = PatternFill("solid", bgColor="FDE9A9")
 
+# ---- Ringkasan PC ----
+rs = wb.create_sheet("Ringkasan PC", 0)
+judul(rs, "Ringkasan Kondisi PC Laboratorium", f"Dibuat {datetime.now():%d %b %Y %H:%M} dari "
+      f"{len(data)} pindai. Nilai C1/C3/C4 = usulan, perlu konfirmasi teknisi.", 17)
+kepala = ["No", "Komputer", "Lab", "Model", "Tahun", "SSD sehat %", "Suhu disk °C", "Sisa C GB",
+          "Beban CPU %", "RAM terpakai %", "Baca disk GB/hari", "Tulis disk GB/hari",
+          "Mati paksa/crash", "Gejala terdeteksi", "C1", "C3", "C4"]
+isi = []
+for i, d in enumerate(data, 1):
+    isi.append([i, d["nama_komputer"], d["lab"], f"{d['merek']} {d['model']}",
+                angka(d["tahun_perkiraan"]), angka(d["ssd_sehat_persen"]), angka(d["disk_suhu_c"]),
+                angka(d["sisa_c_gb"]), angka(d["beban_cpu_rata"]), angka(d["beban_ram_persen"]),
+                angka(d["srum_disk_baca_gb_hari"]), angka(d["srum_disk_tulis_gb_hari"]),
+                f"{d['crash_30_hari'] or 0} crash / {d['bsod_30_hari'] or 0} BSOD",
+                d["gejala_terdeteksi"], angka(d["usul_c1"]), angka(d["usul_c3"]),
+                angka(d["usul_c4"])])
+akhir = tabel(rs, 4, kepala, isi, [5, 16, 10, 28, 8, 10, 10, 10, 10, 11, 12, 12, 16, 44, 6, 6, 6])
+rs.freeze_panes = "C5"
+rs.auto_filter.ref = f"A4:{get_column_letter(len(kepala))}{akhir}"
+cf = rs.conditional_formatting
+cf.add(f"F5:F{akhir}", CellIsRule(operator="lessThan", formula=["50"], fill=merah))
+cf.add(f"F5:F{akhir}", CellIsRule(operator="between", formula=["50", "79"], fill=kuning))
+cf.add(f"G5:G{akhir}", CellIsRule(operator="greaterThan", formula=["60"], fill=merah))
+cf.add(f"H5:H{akhir}", CellIsRule(operator="lessThan", formula=["20"], fill=merah))
+for kol in ("O", "P", "Q"):
+    cf.add(f"{kol}5:{kol}{akhir}", CellIsRule(operator="greaterThanOrEqual", formula=["4"], fill=merah))
+    cf.add(f"{kol}5:{kol}{akhir}", CellIsRule(operator="equal", formula=["3"], fill=kuning))
+cf.add(f"I5:I{akhir}", DataBarRule(start_type="num", start_value=0, end_type="num",
+                                   end_value=100, color=AKSEN))
+
+# ---- Top Aplikasi ----
+ta = wb.create_sheet("Top Aplikasi")
+judul(ta, "Aplikasi Teraktif per PC (30 hari terakhir, snapshot terbaru)",
+      "Sumber: SRUM Windows. Jam aktif = lama proses berjalan; tidak semua proses dipakai pengguna.", 7)
+per_pc: dict[str, list[dict[str, str]]] = {}
+for a in apl:
+    per_pc.setdefault(a["nama_komputer"], []).append(a)
+isi = []
+for pc, daftar in per_pc.items():
+    daftar.sort(key=lambda x: -(angka(x["jam_aktif_30_hari"]) or 0))
+    for n, a in enumerate(daftar[:15], 1):
+        isi.append([pc, n, a["aplikasi"], angka(a["jam_aktif_30_hari"]),
+                    round(angka(a["cpu_giga_siklus"]) or 0, 1),
+                    round((angka(a["disk_baca_mb"]) or 0) / 1000, 2),
+                    round((angka(a["disk_tulis_mb"]) or 0) / 1000, 2)])
+if isi:
+    akhir_a = tabel(ta, 4, ["Komputer", "#", "Aplikasi", "Jam aktif", "CPU (G siklus)",
+                            "Baca (GB)", "Tulis (GB)"], isi, [18, 5, 40, 12, 14, 12, 12])
+    ta.freeze_panes = "A5"
+    ta.auto_filter.ref = f"A4:G{akhir_a}"
+    ta.conditional_formatting.add(f"D5:D{akhir_a}",
+                                  DataBarRule(start_type="min", end_type="max", color=AKSEN))
+
+# ---- Riwayat Harian ----
+rh = wb.create_sheet("Riwayat Harian")
+judul(rh, "Riwayat Pemakaian Harian per PC",
+      "Menumpuk tiap PC dipindai ulang (SRUM hanya menyimpan ~30-60 hari, jadi pindai rutin).", 6)
+isi = [[h["nama_komputer"], h["tanggal"], round(angka(h["cpu_giga_siklus"]) or 0),
+        round((angka(h["disk_baca_mb"]) or 0) / 1000, 2),
+        round((angka(h["disk_tulis_mb"]) or 0) / 1000, 2),
+        round((angka(h["jaringan_mb"]) or 0) / 1000, 2)] for h in harian]
+akhir_h = 4
+if isi:
+    akhir_h = tabel(rh, 4, ["Komputer", "Tanggal", "CPU (G siklus)", "Baca disk (GB)",
+                            "Tulis disk (GB)", "Jaringan (GB)"], isi, [18, 12, 15, 14, 14, 14])
+    rh.freeze_panes = "A5"
+    rh.auto_filter.ref = f"A4:F{akhir_h}"
+
+# ---- Hasil lengkap ----
+mentah = wb.create_sheet("Hasil Pindai Lengkap")
+tabel(mentah, 1, list(data[0]), [list(d.values()) for d in data], [18] * len(data[0]))
+mentah.freeze_panes = "C2"
+
+# ---- Dashboard ----
+db = wb.create_sheet("Dashboard", 0)
+judul(db, "Dashboard SiPeKa Lab",
+      f"Prioritas perbaikan PC laboratorium · diperbarui {datetime.now():%d %b %Y %H:%M}", 12)
+ssd = [x for x in (angka(d["ssd_sehat_persen"]) for d in data) if x is not None]
+cpu = [x for x in (angka(d["beban_cpu_rata"]) for d in data) if x is not None]
+kartu(db, 1, "PC terdata", len(data))
+kartu(db, 3, "Perlu perhatian", sum(perlu_perhatian(d) for d in data))
+kartu(db, 5, "Rata-rata SSD sehat", f"{sum(ssd) / len(ssd):.0f}%" if ssd else "-")
+kartu(db, 7, "Rata-rata beban CPU", f"{sum(cpu) / len(cpu):.0f}%" if cpu else "-")
+kartu(db, 9, "Hari riwayat", len({h["tanggal"] for h in harian}))
+db.cell(7, 1, "Daftar PC (paling perlu perhatian di atas)").font = Font(bold=True, size=12,
+                                                                        color=GELAP)
+urut = sorted(data, key=lambda d: (-(angka(d["usul_c1"]) or 0), -(angka(d["usul_c4"]) or 0)))
+isi = [[d["nama_komputer"], d["lab"], angka(d["usul_c1"]), angka(d["usul_c3"]),
+        angka(d["usul_c4"]), angka(d["usul_c5"]), d["gejala_terdeteksi"]] for d in urut]
+akhir = tabel(db, 8, ["Komputer", "Lab", "C1", "C3", "C4", "C5", "Gejala"], isi,
+              [18, 10, 8, 8, 8, 8, 13, 13, 13, 13, 13, 13])
+db.merge_cells(start_row=8, start_column=7, end_row=8, end_column=12)
+for r in range(9, akhir + 1):
+    db.merge_cells(start_row=r, start_column=7, end_row=r, end_column=12)
+    db.row_dimensions[r].height = 48
+for kol in ("C", "D", "E", "F"):
+    db.conditional_formatting.add(f"{kol}9:{kol}{akhir}",
+                                  CellIsRule(operator="greaterThanOrEqual", formula=["4"], fill=merah))
+    db.conditional_formatting.add(f"{kol}9:{kol}{akhir}",
+                                  CellIsRule(operator="equal", formula=["3"], fill=kuning))
+
+grafik = BarChart()
+grafik.type, grafik.title, grafik.height, grafik.width = "col", "Usulan C1, C3, C4 per PC", 8, 16
+grafik.add_data(Reference(db, min_col=3, max_col=5, min_row=8, max_row=akhir), titles_from_data=True)
+grafik.set_categories(Reference(db, min_col=1, min_row=9, max_row=akhir))
+db.add_chart(grafik, f"A{akhir + 3}")
+if harian:
+    per_hari: dict[str, list[float]] = {}
+    for h in harian:
+        t = per_hari.setdefault(h["tanggal"], [0.0, 0.0, 0.0])
+        t[0] += angka(h["cpu_giga_siklus"]) or 0
+        t[1] += (angka(h["disk_baca_mb"]) or 0) / 1000
+        t[2] += (angka(h["disk_tulis_mb"]) or 0) / 1000
+    for k, h in enumerate(["Tanggal", "CPU semua PC (G siklus)", "Baca disk semua PC (GB)",
+                           "Tulis disk semua PC (GB)"], 8):
+        c = rh.cell(4, k, h)
+        c.font, c.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor=GELAP)
+        c.alignment = Alignment(wrap_text=True, horizontal="center")
+        rh.column_dimensions[get_column_letter(k)].width = 16
+    for i, (tgl, v) in enumerate(sorted(per_hari.items()), 5):
+        for k, x in enumerate([tgl, round(v[0]), round(v[1], 1), round(v[2], 1)], 8):
+            rh.cell(i, k, x)
+    ujung = 4 + len(per_hari)
+    garis = LineChart()
+    garis.title, garis.height, garis.width = "Beban harian CPU, semua PC (G siklus)", 8, 16
+    garis.add_data(Reference(rh, min_col=9, min_row=4, max_row=ujung), titles_from_data=True)
+    garis.set_categories(Reference(rh, min_col=8, min_row=5, max_row=ujung))
+    db.add_chart(garis, f"G{akhir + 3}")
+    gb = BarChart()
+    gb.type, gb.title, gb.height, gb.width = "col", "Baca vs tulis disk per hari (GB)", 8, 16
+    gb.add_data(Reference(rh, min_col=10, max_col=11, min_row=4, max_row=ujung), titles_from_data=True)
+    gb.set_categories(Reference(rh, min_col=8, min_row=5, max_row=ujung))
+    db.add_chart(gb, f"A{akhir + 21}")
+
+garis_halus = [c for ch in db._charts if isinstance(ch, LineChart) for c in ch.series]
+for sr in garis_halus:
+    sr.smooth = False
+for sh in (db, rs, ta, rh):
+    sh.page_setup.orientation = "landscape"
+    sh.page_setup.fitToWidth = 1
+    sh.page_setup.fitToHeight = 0
+    sh.sheet_properties.pageSetUpPr.fitToPage = True
+wb.active = 0
 keluar = uas / f"Data_Lab_{datetime.now():%d%b_%H%M}.xlsx"
 wb.save(keluar)
-print(f"{len(data)} komputer disimpan ke {keluar}")
+print(f"{len(data)} komputer, {len(apl)} baris aplikasi, {len(harian)} baris harian -> {keluar}")
 print("Isi sendiri C2. C1, C3, C4, C5 adalah usulan: minta laboran/teknisi memeriksa.")

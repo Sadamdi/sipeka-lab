@@ -22,3 +22,9 @@ def test_firmware_bawaan_bukan_kerusakan():
 def test_biaya_dari_harga_pasar_bila_ssd_rusak():
     r = usulan({"ssd_sehat_persen": "30"}, 2026)
     assert r[5] == 710000 and r[6] == 3 and "jasa" in r[7]
+
+
+def test_mati_paksa_banyak_jadi_gejala_dan_pan_diabaikan():
+    r = usulan({"disk_smart": "X [NVMe] sehat 97%, mati paksa 1086, peringatan 0",
+                "perangkat_error": "Bluetooth Device (Personal Area Network)"}, 2026)
+    assert "mati paksa 1086" in r[1] and r[2] == 3 and "Bluetooth" not in r[1]

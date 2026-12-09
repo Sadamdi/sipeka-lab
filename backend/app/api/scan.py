@@ -2,6 +2,7 @@
 import csv
 import io
 import secrets
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
@@ -60,19 +61,24 @@ def _simpan_riwayat(db: Session, pid: int, semua: str, harian: str) -> None:
     if not semua and not harian:
         return  # pindai tanpa Administrator: jangan hapus riwayat dari pindai sebelumnya
     db.execute(delete(ScanApp).where(ScanApp.perangkat_id == pid))
-    db.execute(delete(ScanHarian).where(ScanHarian.perangkat_id == pid))
     for baris in semua[:1_000_000].splitlines():
         p = baris.split("|")
         if len(p) == 5 and p[0]:
             db.add(ScanApp(perangkat_id=pid, nama=p[0][:200], jam_aktif=_angka(p[1]),
                            cpu_giga_siklus=_angka(p[2]), baca_mb=_angka(p[3]),
                            tulis_mb=_angka(p[4])))
+    sekarang = datetime.now(timezone.utc).strftime("%Y-%m-%d")  # noqa: UP017 (Python 3.10)
+    baru = {}
     for baris in harian[:100_000].splitlines():
         p = baris.split("|")
-        if len(p) == 5:
-            db.add(ScanHarian(perangkat_id=pid, tanggal=p[0][:10], cpu_giga_siklus=_angka(p[1]),
-                              baca_mb=_angka(p[2]), tulis_mb=_angka(p[3]),
-                              jaringan_mb=_angka(p[4])))
+        if len(p) == 5 and "2015-01-01" <= p[0][:10] <= sekarang:
+            baru[p[0][:10]] = p
+    if baru:  # riwayat harian menumpuk antar pindai; tanggal yang sama ditimpa
+        db.execute(delete(ScanHarian).where(ScanHarian.perangkat_id == pid,
+                                            ScanHarian.tanggal.in_(list(baru))))
+    for p in baru.values():
+        db.add(ScanHarian(perangkat_id=pid, tanggal=p[0][:10], cpu_giga_siklus=_angka(p[1]),
+                          baca_mb=_angka(p[2]), tulis_mb=_angka(p[3]), jaringan_mb=_angka(p[4])))
 
 
 @router.post("/scan")

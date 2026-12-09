@@ -77,6 +77,7 @@ public class Srum {
   public Dictionary<int, double[]> App = new Dictionary<int, double[]>();   // 0 siklus CPU, 1 ms fokus, 2 byte baca, 3 byte tulis
   public Dictionary<int, string> Nama = new Dictionary<int, string>();
   public Dictionary<int, double[]> Harian = new Dictionary<int, double[]>(); public Dictionary<int, double[]> Garis = new Dictionary<int, double[]>();
+  static readonly double Batas = DateTime.Now.ToOADate() + 1;
   public double Awal, MinDalam, Maks, NetKirim, NetTerima, Hari; public int Baris;
   static void Chk(int r, string w) { if (r < 0) throw new Exception(w + " -> " + r); }
   public static Srum Baca(string path, double potong) {
@@ -121,7 +122,7 @@ public class Srum {
          kRf = Kol(t, "ForegroundBytesRead"), kWf = Kol(t, "ForegroundBytesWritten"), kRb = Kol(t, "BackgroundBytesRead"), kWb = Kol(t, "BackgroundBytesWritten");
     var hari = new HashSet<int>(); MinDalam = double.MaxValue;
     for (int r = JetMove(ses, t, int.MinValue, 0); r >= 0; r = JetMove(ses, t, 1, 0)) {
-      double ts = Waktu(t, kT); if (ts <= 0) continue; if (Awal == 0 || ts < Awal) Awal = ts; if (ts > Maks) Maks = ts;
+      double ts = Waktu(t, kT); if (ts <= 0 || ts > Batas) continue; if (Awal == 0 || ts < Awal) Awal = ts; if (ts > Maks) Maks = ts;
       if (ts < potong) continue; Baris++; if (ts < MinDalam) MinDalam = ts; hari.Add((int)ts); double[] hh; if (!Harian.TryGetValue((int)ts, out hh)) { hh = new double[4]; Harian[(int)ts] = hh; }
       int id = (int)Angka(t, kA); double[] v; if (!App.TryGetValue(id, out v)) { v = new double[4]; App[id] = v; }
       v[0] += Angka(t, kF) + Angka(t, kB); v[1] += Angka(t, kC); v[2] += Angka(t, kRf) + Angka(t, kRb); v[3] += Angka(t, kWf) + Angka(t, kWb);
@@ -130,13 +131,13 @@ public class Srum {
     Hari = hari.Count;
     IntPtr g = Tabel("{5C8CF1C7-7257-4F13-B223-970EF5939312}"); uint gT = Kol(g, "TimeStamp"), gA = Kol(g, "AppId"), gD = Kol(g, "DurationMS"), gS = Kol(g, "SpanMS");
     for (int r = JetMove(ses, g, int.MinValue, 0); r >= 0; r = JetMove(ses, g, 1, 0)) {
-      double ts = Waktu(g, gT); if (ts < potong) continue;
+      double ts = Waktu(g, gT); if (ts < potong || ts > Batas) continue;
       int id = (int)Angka(g, gA); double[] v; if (!Garis.TryGetValue(id, out v)) { v = new double[2]; Garis[id] = v; }
       v[0] += Angka(g, gD); v[1] += Angka(g, gS);
     }
     IntPtr n2 = Tabel("{973F5D5C-1D90-4944-BE8E-24B94231A174}"); uint nT = Kol(n2, "TimeStamp"), nS = Kol(n2, "BytesSent"), nR = Kol(n2, "BytesRecvd");
     for (int r = JetMove(ses, n2, int.MinValue, 0); r >= 0; r = JetMove(ses, n2, 1, 0)) {
-      double tn = Waktu(n2, nT); if (tn < potong) continue; double kr = Angka(n2, nS), tr = Angka(n2, nR); NetKirim += kr; NetTerima += tr;
+      double tn = Waktu(n2, nT); if (tn < potong || tn > Batas) continue; double kr = Angka(n2, nS), tr = Angka(n2, nR); NetKirim += kr; NetTerima += tr;
       double[] hn; if (!Harian.TryGetValue((int)tn, out hn)) { hn = new double[4]; Harian[(int)tn] = hn; } hn[3] += kr + tr;
     }
   }
@@ -238,7 +239,8 @@ if ($admin) {
     $hr = [math]::Max($sr.Hari, 1)
     $nm = { param($id) $x = $sr.Nama[[int]$id]; if ($x) { $x } else { "app$id" } }
     $srumHari = $sr.Hari; $srumSejak = [DateTime]::FromOADate($sr.Awal).ToString('yyyy-MM-dd')
-    $srumApp = (@($sr.Garis.GetEnumerator() | Sort-Object { $_.Value[0] } -Descending | Select-Object -First 8 |
+    $sistem = 'svchost|conhost|WmiPrvSE|RtlS5Wake|OfficeClickToRun|NvTelemetry|nvcontainer|MsMpEng|SearchHost|RuntimeBroker|dwm|csrss|lsass|services|smss|wininit|winlogon|fontdrvhost|sihost|taskhostw|ctfmon|TiWorker|MoUsoCoreWorker|backgroundTaskHost|SecurityHealth|audiodg|spoolsv|dllhost|MicrosoftEdgeUpdate|jhi_service|igfx|Registry|Idle'
+    $srumApp = (@($sr.Garis.GetEnumerator() | Where-Object { $n = & $nm $_.Key; $n -match '\.exe$' -and $n -notmatch $sistem } | Sort-Object { $_.Value[0] } -Descending | Select-Object -First 8 |
       ForEach-Object { '{0} {1} jam ({2} jam/hari)' -f (& $nm $_.Key), [math]::Round($_.Value[0]/3600000), [math]::Round($_.Value[0]/3600000/$hr, 1) }) -join '; ')
     $totC = 0; $totR = 0; $totW = 0
     foreach ($v in $sr.App.Values) { $totC += $v[0]; $totR += $v[2]; $totW += $v[3] }
