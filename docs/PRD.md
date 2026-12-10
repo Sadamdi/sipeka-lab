@@ -49,7 +49,7 @@ Bukan tujuan: pemantauan PC secara langsung (sudah ada pemindai terpisah sebagai
 
 ## 6. Data dan kriteria
 5 kriteria: C1 Kerusakan (benefit), C2 Dampak praktikum (benefit), C3 Frekuensi penggunaan (benefit), C4 Usia (benefit), C5 Biaya perbaikan (cost). Skala 1-5 per kriteria, lihat `UAS/Poin2_Kriteria_Skala_Bobot_REVISI.docx`.
-Bobot sementara: kelompok 30/25/25/10/10 (belum dari narasumber). Alternatif: minimal 60 unit hasil pindai.
+Bobot resmi: 30/25/25/10/10, ditetapkan kelompok berdasarkan hasil wawancara (narasumber menekankan frekuensi pakai dan dampak praktikum, tanpa menyebut angka). Alternatif: minimal 60 unit hasil pindai.
 
 ## 7. Alur utama
 1. Admin menyiapkan kriteria, bobot, skala, dan unit.
@@ -66,7 +66,7 @@ Bobot sementara: kelompok 30/25/25/10/10 (belum dari narasumber). Alternatif: mi
 ## 9. Risiko
 | Risiko | Dampak | Penanganan |
 |---|---|---|
-| Bobot belum dari narasumber | Peringkat tidak sah secara metode | Tanya ulang narasumber; sementara label bobot "usulan kelompok" |
+| Bobot ditetapkan kelompok, bukan angka dari narasumber | Penilaian subjektif | Jelaskan dasarnya dari wawancara; bandingkan dengan penilaian manual narasumber |
 | Nilai C2-C4 sama dalam satu lab | Banyak seri, model hanya mempelajari rumus | Isi C1 dan C2 per unit oleh laboran |
 | Data estimasi bukan data riil | Melanggar syarat data organik | Pisahkan kolom Sumber, jangan dilatih, deklarasikan |
 | Alamat tunnel sementara | API pindai tidak terjangkau | Gunakan domain tetap saat hosting final |

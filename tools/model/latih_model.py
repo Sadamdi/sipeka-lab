@@ -22,7 +22,7 @@ from app.services.wp import COST, Kriteria, hitung_wp  # noqa: E402
 
 warnings.filterwarnings("ignore")
 KELAS = ["rendah", "sedang", "tinggi"]
-BOBOT = [30, 25, 25, 10, 10]  # usulan kelompok
+BOBOT = [30, 25, 25, 10, 10]  # bobot resmi kelompok
 SKOR_LAB = {"Multimedia": (3, 5, 5), "Database": (3, 5, 5), "Intelligent System": (3, 5, 5),
             "Programming": (3, 4, 5), "Network": (3, 4, 3)}  # (C2, C3, C4) per lab
 
