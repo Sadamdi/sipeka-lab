@@ -61,7 +61,7 @@ export default function Home() {
                     </div>
                     <div className="text-right">
                       <KelasTag kelas={d.kelas} />
-                      <div className="angka mt-1 text-xs text-slate-600">V {d.v.toFixed(4)}</div>
+                      <div className="angka mt-1 text-xs text-slate-600">V {d.v.toFixed(4).replace('.', ',')}</div>
                     </div>
                   </li>
                 ))}

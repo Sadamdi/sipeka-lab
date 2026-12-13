@@ -1,10 +1,10 @@
 import { useQueries } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 
 import { usePeriode } from '../components/PilihPeriode'
 import { input, Judul, Pesan, Tabel, Tombol } from '../components/ui'
-import { api, kirimJson } from '../lib/api'
+import { api, kirimJson, unduh, unggahBerkas } from '../lib/api'
 import { type Kriteria, type Saya, type Unit, useAksi, useAmbil } from '../lib/data'
 
 type Nilai = { unit_id: number; nilai: Record<string, number> }
@@ -23,6 +23,13 @@ export default function Penilaian() {
   const buat = useAksi(async () => { await kirimJson('POST', '/periode', { nama: namaBaru.trim() }); setNamaBaru('') })
   const kunci = useAksi(() => kirimJson('POST', `/periode/${periode!.id}/kunci`))
   const bisa = peran !== 'pimpinan' && !periode?.terkunci
+  const berkas = useRef<HTMLInputElement>(null)
+  const [hasilImpor, setHasilImpor] = useState('')
+  const templat = useAksi(() => unduh(`/periode/${periode!.id}/template-penilaian`, `template_penilaian_periode_${periode!.id}.xlsx`))
+  const impor = useAksi(async (f: File) => {
+    const r = await unggahBerkas<{ baru: number; diubah: number; tidak_berubah: number; unit: number }>(`/periode/${periode!.id}/impor-excel`, f)
+    setHasilImpor(`Impor berhasil untuk ${r.unit} unit: ${r.baru} nilai baru, ${r.diubah} diubah, ${r.tidak_berubah} sama seperti sebelumnya.`)
+  })
   const labs = [...new Set(unit.map((u) => u.lab))].sort()
   const peta = new Map(nilai.data?.map((n) => [n.unit_id, n.nilai]))
   const kodeAktif = kriteria.map((k) => k.kode)
@@ -51,6 +58,9 @@ export default function Penilaian() {
           <option value="">Semua unit</option>
           <option value="belum">Belum lengkap</option>
         </select>
+        {peran !== 'pimpinan' && periode && <Tombol jenis="sekunder" disabled={templat.isPending} onClick={() => templat.mutate()}>Unduh template Excel</Tombol>}
+        {bisa && periode && <Tombol jenis="sekunder" disabled={impor.isPending} onClick={() => berkas.current?.click()}>{impor.isPending ? 'Mengimpor...' : 'Impor dari Excel'}</Tombol>}
+        <input ref={berkas} type="file" accept=".xlsx" hidden aria-label="Berkas Excel penilaian" onChange={(e) => { const f = e.target.files?.[0]; setHasilImpor(''); if (f) impor.mutate(f); e.target.value = '' }} />
         {peran === 'admin' && periode && !periode.terkunci && <Tombol jenis="sekunder" onClick={() => confirm('Kunci periode? Nilai tidak bisa diubah lagi.') && kunci.mutate()}>Kunci periode</Tombol>}
       </Judul>
       {peran === 'admin' && (
@@ -59,7 +69,7 @@ export default function Penilaian() {
           <Tombol disabled={!namaBaru.trim()} onClick={() => buat.mutate()}>Buat periode</Tombol>
         </div>
       )}
-      <Pesan galat={nilai.error ?? isi.error ?? buat.error ?? kunci.error ?? galatSkala} />
+      <Pesan galat={nilai.error ?? isi.error ?? buat.error ?? kunci.error ?? galatSkala ?? impor.error ?? templat.error} sukses={hasilImpor} />
       {periode && <p className="mb-2 text-sm text-slate-600">Sudah dinilai lengkap: {jumlahLengkap} dari {unit.length} unit. {status === 'belum' && `Menampilkan ${unitTampil.length} unit belum lengkap.`}</p>}
       <details className="mb-4 rounded-lg border border-slate-200 bg-white p-3 text-sm">
         <summary className="cursor-pointer font-medium text-brand-700">Panduan skala penilaian</summary>
@@ -80,7 +90,7 @@ export default function Penilaian() {
           ))}
         </div>
       </details>
-      <Tabel kepala={['Unit', 'Lab', ...kriteria.map((k) => k.kode)]}>
+      <Tabel tetap kepala={['Unit', 'Lab', ...kriteria.map((k) => k.kode)]}>
         {periode && unitTampil.map((u) => (
           <tr key={u.id}>
             <td className="font-medium">{u.nama}</td><td>{u.lab}</td>

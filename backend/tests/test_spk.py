@@ -98,6 +98,12 @@ def test_alur_hitung_dan_hasil(c):
         c.put(f"/api/periode/{pid}/penilaian/{uid[0]}", headers=pen, json={"C1": 9}).json()["kode"]
         == "NILAI_TIDAK_VALID"
     )
+    # unit aktif tanpa nilai sama sekali tidak boleh diam-diam dilewati
+    baru = c.post(
+        "/api/unit", headers=pen, json={"kode_aset": "Z9", "nama": "PC9", "lab": "Lab"}
+    ).json()["id"]
+    assert c.post(f"/api/periode/{pid}/hitung", headers=pen).json()["kode"] == "BELUM_DINILAI"
+    c.delete(f"/api/unit/{baru}", headers=adm)
     assert (
         c.put(f"/api/periode/{pid}/penilaian/{uid[0]}", headers=pim, json={"C1": 3}).status_code
         == 403

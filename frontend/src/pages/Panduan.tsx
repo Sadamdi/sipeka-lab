@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 
+import { Rumus } from '../components/Rumus'
 import { Judul } from '../components/ui'
 
 const ALUR = [
@@ -52,6 +53,20 @@ export default function Panduan() {
           Karena itu dua unit dengan nilai kriteria yang sama pasti punya V yang sama dan peringkat yang berdekatan. Perbedaan kecil
           pada kriteria berbobot besar lebih berpengaruh daripada perbedaan besar pada kriteria berbobot kecil.
         </p>
+      </div>
+
+      <h2 className="mb-3 text-lg font-semibold">Rumus yang dipakai</h2>
+      <div className="mb-10 max-w-3xl">
+        <p className="text-sm text-slate-700">
+          Rumus dirender sebagai LaTeX. Klik Salin LaTeX, atau blok rumus lalu Ctrl+C, untuk menempelkannya ke Word (persamaan LaTeX), Overleaf, atau catatan lain.
+        </p>
+        <Rumus judul="1. Bobot ternormalisasi (bj = bobot kriteria j dalam persen)" tex={String.raw`w_j = \dfrac{b_j}{\sum_{k=1}^{n} b_k}`} />
+        <Rumus judul="2. Vektor S unit i (xij = nilai unit i pada kriteria j; tanda minus untuk cost)" tex={String.raw`S_i = \prod_{j=1}^{n} x_{ij}^{\pm w_j}`} />
+        <Rumus judul="3. Vektor V unit i" tex={String.raw`V_i = \dfrac{S_i}{\sum_{k=1}^{m} S_k}`} />
+        <Rumus
+          judul="4. Kelas prioritas (Q adalah kuantil dari seluruh nilai V)"
+          tex={String.raw`\text{kelas}_i = \begin{cases} \text{tinggi} & V_i \ge Q_{2/3} \\ \text{sedang} & Q_{1/3} \le V_i < Q_{2/3} \\ \text{rendah} & V_i < Q_{1/3} \end{cases}`}
+        />
       </div>
 
       <h2 className="mb-3 text-lg font-semibold">Istilah</h2>

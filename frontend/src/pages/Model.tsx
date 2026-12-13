@@ -37,6 +37,17 @@ export default function HalamanModel() {
       </Judul>
       <Pesan galat={error ?? latih.error} />
       <p className="mb-4 text-sm text-slate-600">Label latih berasal dari kelas hasil WP, jadi akurasi menunjukkan seberapa baik model meniru rumus WP, bukan ketepatan terhadap kondisi nyata.</p>
+      <details className="mb-4 rounded-lg border border-slate-300 bg-white p-3 text-sm">
+        <summary className="font-medium text-brand-700">Arti istilah di halaman ini</summary>
+        <dl className="mt-3 space-y-2 text-slate-700">
+          <div><dt className="inline font-medium text-slate-900">Akurasi: </dt><dd className="inline">dari semua unit uji, berapa persen yang kelasnya ditebak benar.</dd></div>
+          <div><dt className="inline font-medium text-slate-900">Precision: </dt><dd className="inline">dari unit yang ditebak masuk satu kelas, berapa persen yang benar masuk kelas itu.</dd></div>
+          <div><dt className="inline font-medium text-slate-900">Recall: </dt><dd className="inline">dari unit yang sebenarnya masuk satu kelas, berapa persen yang berhasil ditemukan model.</dd></div>
+          <div><dt className="inline font-medium text-slate-900">F1: </dt><dd className="inline">gabungan precision dan recall; makin dekat 100% makin seimbang.</dd></div>
+          <div><dt className="inline font-medium text-slate-900">Confusion matrix: </dt><dd className="inline">baris adalah kelas sebenarnya, kolom adalah tebakan model. Angka di diagonal (hijau) adalah tebakan yang benar.</dd></div>
+          <div><dt className="inline font-medium text-slate-900">Split dan random_state: </dt><dd className="inline">80:20 berarti 80% unit untuk belajar dan 20% untuk menguji; random_state mengunci pembagian acak agar hasilnya bisa diulang.</dd></div>
+        </dl>
+      </details>
       <div className="mb-6 overflow-x-auto rounded-lg border border-slate-200 bg-white">
         <table className="w-full text-left text-sm [&_td]:border-t [&_td]:border-slate-100 [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2">
           <caption className="p-3 text-left text-slate-600">Precision, recall, dan F1 adalah rata-rata makro dari skor tiga kelas.</caption>

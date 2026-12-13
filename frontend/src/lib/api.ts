@@ -15,7 +15,7 @@ async function kirim(path: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
     headers: {
-      'Content-Type': 'application/json',
+      ...(init?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...init?.headers,
     },
@@ -47,4 +47,11 @@ export async function unduh(path: string, nama: string) {
   a.download = nama
   a.click()
   URL.revokeObjectURL(url)
+}
+
+/** Unggah satu berkas (multipart). Kolom form bernama "berkas". */
+export function unggahBerkas<T>(path: string, berkas: File) {
+  const isi = new FormData()
+  isi.append('berkas', berkas)
+  return api<T>(path, { method: 'POST', body: isi })
 }

@@ -82,10 +82,11 @@ export function Kosong({ judul, langkah }: { judul: string; langkah?: ReactNode 
   )
 }
 
-export function Tabel({ kepala, children }: { kepala: string[]; children: ReactNode }) {
+/** tetap: kolom pertama menempel saat tabel digeser ke samping (layar sempit). */
+export function Tabel({ kepala, children, tetap }: { kepala: string[]; children: ReactNode; tetap?: boolean }) {
   return (
     <div className="overflow-x-auto rounded-lg border border-slate-300 bg-white">
-      <table className="w-full text-left text-sm [&_td]:border-t [&_td]:border-slate-200 [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2.5 [&_tbody_tr:hover]:bg-slate-50">
+      <table className={`w-full text-left text-sm [&_td]:border-t [&_td]:border-slate-200 [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2.5 [&_tbody_tr:hover]:bg-slate-50 ${tetap ? '[&_td:first-child]:sticky [&_td:first-child]:left-0 [&_td:first-child]:z-10 [&_td:first-child]:border-r [&_td:first-child]:bg-white [&_th:first-child]:sticky [&_th:first-child]:left-0 [&_th:first-child]:z-10 [&_th:first-child]:border-r [&_th:first-child]:bg-slate-100' : ''}`}>
         <thead className="bg-slate-100 text-xs font-semibold tracking-wide text-slate-700">
           <tr>
             {kepala.map((k) => (

@@ -283,6 +283,8 @@ def hitung(pid: int, _=Depends(TULIS), db: Session = Depends(get_db)) -> dict:
     if not nilai:
         raise galat(409, "BELUM_DINILAI", "belum ada penilaian pada periode ini")
     kurang = [u for u, d in nilai.items() if any(k.id not in d for k in ks)]
+    aktif = set(db.scalars(select(Unit.id).where(Unit.aktif)))
+    kurang += sorted(aktif - set(nilai))  # unit aktif yang belum punya nilai sama sekali
     if kurang:
         raise galat(
             409, "BELUM_DINILAI", f"{len(kurang)} unit belum dinilai penuh (id: {kurang[:5]})"
