@@ -5,6 +5,7 @@ import Home from './pages/Home'
 import Kriteria from './pages/Kriteria'
 import Login from './pages/Login'
 import Model from './pages/Model'
+import Panduan from './pages/Panduan'
 import Pengguna from './pages/Pengguna'
 import Penilaian from './pages/Penilaian'
 import Peringkat from './pages/Peringkat'
@@ -25,6 +26,7 @@ export default function App() {
         <Route path="model" element={<Model />} />
         <Route path="prediksi" element={<Prediksi />} />
         <Route path="riwayat-prediksi" element={<RiwayatPrediksi />} />
+        <Route path="panduan" element={<Panduan />} />
         <Route path="pengguna" element={<Pengguna />} />
       </Route>
     </Routes>

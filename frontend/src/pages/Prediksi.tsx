@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
 
-import { input, Judul, Pesan, Tombol, WARNA } from '../components/ui'
+import { input, Judul, KelasTag, Pesan, Tombol } from '../components/ui'
 import { api, kirimJson } from '../lib/api'
 import { type Kriteria, type Model, useAksi, useAmbil } from '../lib/data'
 
@@ -52,7 +52,7 @@ export default function Prediksi() {
             <option value="" disabled>{skala[i]?.isLoading ? 'Memuat deskripsi skala...' : 'Pilih'}</option>
             {[1, 2, 3, 4, 5].map((n) => {
               const deskripsi = skala[i]?.data?.find((s) => s.nilai === n)?.deskripsi
-              return <option key={n} value={n}>{n} — {deskripsi || 'Deskripsi skala belum tersedia'}</option>
+              return <option key={n} value={n}>{n}: {deskripsi || 'Deskripsi skala belum tersedia'}</option>
             })}
           </select>
         </label>
@@ -61,7 +61,7 @@ export default function Prediksi() {
       <Pesan galat={prediksi.error} />
       {prediksi.data && (
         <div className="mt-4 rounded-lg border border-slate-200 bg-white p-4">
-          <p>Prioritas perbaikan: <span className={`rounded px-2 py-0.5 font-semibold ${WARNA[prediksi.data.label]}`}>{prediksi.data.label}</span></p>
+          <p>Prioritas perbaikan: <KelasTag kelas={prediksi.data.label} /></p>
           <div className="mt-4 space-y-3">
             {model.kelas.map((kelas) => {
               const probabilitas = prediksi.data.probabilitas[kelas] ?? 0

@@ -66,7 +66,7 @@ export default function Penilaian() {
         <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {kriteria.map((k) => (
             <div key={k.id}>
-              <h2 className="mb-1 font-semibold">{k.kode} — {k.nama}</h2>
+              <h2 className="mb-1 font-semibold">{k.kode}: {k.nama}</h2>
               <ul className="space-y-1">
                 {(petaSkala.get(k.kode) ?? []).map((s) => (
                   <li key={s.nilai} className="flex gap-2">

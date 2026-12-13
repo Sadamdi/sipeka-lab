@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 
 import { usePeriode } from '../components/PilihPeriode'
-import { input, Judul, Pesan, Tabel, Tombol, WARNA } from '../components/ui'
+import { input, Judul, KelasTag, Kosong, Memuat, Pesan, Tabel, Tombol } from '../components/ui'
 import { kirimJson, unduh } from '../lib/api'
 import { type Saya, useAksi, useAmbil } from '../lib/data'
 
@@ -36,7 +36,7 @@ export default function Peringkat() {
           thead { display: table-header-group; }
         }
       `}</style>
-      <h1 className="mb-3 hidden text-xl font-bold print:block">Laporan peringkat Weighted Product — {periode?.nama ?? ''}</h1>
+      <h1 className="mb-3 hidden text-xl font-bold print:block">Laporan peringkat Weighted Product: {periode?.nama ?? ''}</h1>
       <Judul teks="Peringkat Weighted Product">
         <span className="tidak-dicetak">{pilih}</span>
         <select aria-label="Lab peringkat" className={`${input} tidak-dicetak`} value={lab} onChange={(e) => setLab(e.target.value)}>
@@ -64,12 +64,14 @@ export default function Peringkat() {
       <Tabel kepala={['Peringkat', 'Unit', 'Lab', 'S', 'V', 'Kelas', '']}>
         {tampil.map((d) => (
           <tr key={d.unit_id}>
-            <td className="font-medium">{d.peringkat}</td><td>{d.nama}</td><td>{d.lab}</td><td>{d.s.toFixed(4)}</td><td>{d.v.toFixed(5)}</td>
-            <td><span className={`rounded px-2 py-0.5 ${WARNA[d.kelas]}`}>{d.kelas}</span></td>
+            <td className="angka font-medium">{d.peringkat}</td><td>{d.nama}</td><td>{d.lab}</td><td className="angka">{d.s.toFixed(4)}</td><td className="angka">{d.v.toFixed(5)}</td>
+            <td><KelasTag kelas={d.kelas} /></td>
             <td><Tombol jenis="sekunder" className="tidak-dicetak" onClick={() => setRinci({ id: d.unit_id, nama: d.nama })}>Rincian</Tombol></td>
           </tr>
         ))}
       </Tabel>
+      {hasil.isLoading && <Memuat />}
+      {!hasil.isLoading && !baris.length && !hasil.error && <Kosong judul="Periode ini belum punya peringkat." langkah="Pastikan semua unit sudah dinilai di Input Penilaian, lalu tekan Hitung." />}
     </section>
   )
 }
