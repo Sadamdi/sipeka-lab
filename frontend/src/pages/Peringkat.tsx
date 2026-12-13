@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 
 import { usePeriode } from '../components/PilihPeriode'
-import { Judul, Pesan, Tabel, Tombol, WARNA } from '../components/ui'
+import { input, Judul, Pesan, Tabel, Tombol, WARNA } from '../components/ui'
 import { kirimJson, unduh } from '../lib/api'
 import { type Saya, useAksi, useAmbil } from '../lib/data'
 
@@ -13,20 +13,47 @@ export default function Peringkat() {
   const { peran } = useOutletContext<Saya>()
   const { periode, pilih } = usePeriode()
   const [rinci, setRinci] = useState<{ id: number; nama: string }>()
+  const [lab, setLab] = useState('')
+  const [kelas, setKelas] = useState('')
   const hasil = useAmbil<Hasil>(`/periode/${periode?.id}/hasil`, !!periode)
   const detail = useAmbil<Rinci>(`/periode/${periode?.id}/hasil/${rinci?.id}`, !!periode && !!rinci)
   const hitung = useAksi(() => kirimJson<{ dihitung: number }>('POST', `/periode/${periode!.id}/hitung`))
   const ekspor = useAksi(() => unduh(`/periode/${periode!.id}/laporan`, `peringkat_periode_${periode!.id}.xlsx`))
+  const baris = hasil.data?.data ?? []
+  const labs = [...new Set(baris.map((d) => d.lab))].sort()
+  const tampil = baris.filter((d) => (!lab || d.lab === lab) && (!kelas || d.kelas === kelas))
 
   return (
     <section>
+      <style>{`
+        @page { size: A4 landscape; margin: 12mm; }
+        @media print {
+          aside, nav { display: none !important; }
+          main { padding: 0 !important; }
+          .tidak-dicetak { display: none !important; }
+          .overflow-x-auto { overflow: visible !important; }
+          tr { break-inside: avoid; }
+          thead { display: table-header-group; }
+        }
+      `}</style>
+      <h1 className="mb-3 hidden text-xl font-bold print:block">Laporan peringkat Weighted Product — {periode?.nama ?? ''}</h1>
       <Judul teks="Peringkat Weighted Product">
-        {pilih}
-        {peran !== 'pimpinan' && <Tombol disabled={!periode || hitung.isPending} onClick={() => hitung.mutate()}>Hitung</Tombol>}
-        {peran !== 'penilai' && <Tombol jenis="sekunder" disabled={!hasil.data?.data.length} onClick={() => ekspor.mutate()}>Unduh Excel</Tombol>}
+        <span className="tidak-dicetak">{pilih}</span>
+        <select aria-label="Lab peringkat" className={`${input} tidak-dicetak`} value={lab} onChange={(e) => setLab(e.target.value)}>
+          <option value="">Semua lab</option>
+          {labs.map((l) => <option key={l}>{l}</option>)}
+        </select>
+        <select aria-label="Kelas prioritas" className={`${input} tidak-dicetak`} value={kelas} onChange={(e) => setKelas(e.target.value)}>
+          <option value="">Semua kelas</option>
+          {['tinggi', 'sedang', 'rendah'].map((k) => <option key={k}>{k}</option>)}
+        </select>
+        {peran !== 'pimpinan' && <Tombol className="tidak-dicetak" disabled={!periode || hitung.isPending} onClick={() => hitung.mutate()}>Hitung</Tombol>}
+        {peran !== 'penilai' && <Tombol jenis="sekunder" className="tidak-dicetak" disabled={!baris.length} onClick={() => ekspor.mutate()}>Unduh Excel</Tombol>}
+        {peran !== 'penilai' && <Tombol jenis="sekunder" className="tidak-dicetak" disabled={!tampil.length} onClick={() => window.print()}>Cetak / Simpan PDF</Tombol>}
       </Judul>
       <Pesan galat={hasil.error ?? hitung.error ?? ekspor.error} sukses={hitung.data ? `${hitung.data.dihitung} unit dihitung.` : ''} />
       {hasil.data && <p className="mb-2 text-sm text-slate-600">Bobot ternormalisasi: {Object.entries(hasil.data.bobot).map(([k, w]) => `${k} ${w.toFixed(2)}`).join(', ')}</p>}
+      {!!baris.length && <p className="mb-2 text-sm text-slate-600 tidak-dicetak">Menampilkan {tampil.length} dari {baris.length} unit.</p>}
       {rinci && detail.data && (
         <div className="mb-4 rounded-lg border border-slate-200 bg-white p-4 text-sm">
           <h2 className="font-semibold">Rincian {rinci.nama}</h2>
@@ -35,11 +62,11 @@ export default function Peringkat() {
         </div>
       )}
       <Tabel kepala={['Peringkat', 'Unit', 'Lab', 'S', 'V', 'Kelas', '']}>
-        {hasil.data?.data.map((d) => (
+        {tampil.map((d) => (
           <tr key={d.unit_id}>
             <td className="font-medium">{d.peringkat}</td><td>{d.nama}</td><td>{d.lab}</td><td>{d.s.toFixed(4)}</td><td>{d.v.toFixed(5)}</td>
             <td><span className={`rounded px-2 py-0.5 ${WARNA[d.kelas]}`}>{d.kelas}</span></td>
-            <td><Tombol jenis="sekunder" onClick={() => setRinci({ id: d.unit_id, nama: d.nama })}>Rincian</Tombol></td>
+            <td><Tombol jenis="sekunder" className="tidak-dicetak" onClick={() => setRinci({ id: d.unit_id, nama: d.nama })}>Rincian</Tombol></td>
           </tr>
         ))}
       </Tabel>
