@@ -19,7 +19,13 @@ export default function Layout() {
   if (isError) return <p className="p-8 text-red-700">Server tidak bisa dihubungi: {error.message}</p>
   if (!saya) return <p className="p-8 text-slate-600">Memuat...</p>
 
-  const menu = saya.peran === 'admin' ? [...MENU, { to: '/pengguna', label: 'Pengguna' }] : MENU
+  const menu = [
+    ...MENU,
+    ...(saya.peran === 'admin' || saya.peran === 'pimpinan'
+      ? [{ to: '/riwayat-prediksi', label: 'Riwayat Prediksi' }]
+      : []),
+    ...(saya.peran === 'admin' ? [{ to: '/pengguna', label: 'Pengguna' }] : []),
+  ]
   return (
     <div className="min-h-screen md:flex">
       <aside className="border-b border-slate-200 bg-white p-4 md:w-60 md:shrink-0 md:border-r md:border-b-0">

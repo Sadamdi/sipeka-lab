@@ -9,6 +9,7 @@ import Pengguna from './pages/Pengguna'
 import Penilaian from './pages/Penilaian'
 import Peringkat from './pages/Peringkat'
 import Prediksi from './pages/Prediksi'
+import RiwayatPrediksi from './pages/RiwayatPrediksi'
 import Unit from './pages/Unit'
 
 export default function App() {
@@ -23,6 +24,7 @@ export default function App() {
         <Route path="peringkat" element={<Peringkat />} />
         <Route path="model" element={<Model />} />
         <Route path="prediksi" element={<Prediksi />} />
+        <Route path="riwayat-prediksi" element={<RiwayatPrediksi />} />
         <Route path="pengguna" element={<Pengguna />} />
       </Route>
     </Routes>
