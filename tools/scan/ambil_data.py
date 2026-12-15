@@ -9,6 +9,8 @@ import io
 import os
 import re
 import sys
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -46,7 +48,52 @@ def minta_sandi() -> str:
 SANDI = minta_sandi()
 
 
+TOTAL_TAHAP = 15
+
+
+class Progres:
+    """Satu baris yang diperbarui terus: lama berjalan, tahap ke berapa, dan kegiatan sekarang."""
+
+    def __init__(self) -> None:
+        self.mulai = time.time()
+        self.tahap_ke = 0
+        self.teks = ""
+        self.hidup = False
+
+    def _loop(self) -> None:
+        while self.hidup:
+            self._tulis()
+            time.sleep(0.5)
+
+    def _tulis(self) -> None:
+        d = int(time.time() - self.mulai)
+        isi = f"[{d // 60:02d}:{d % 60:02d}] Tahap {self.tahap_ke}/{TOTAL_TAHAP}: {self.teks}"
+        sys.stdout.write("\r" + isi.ljust(86))
+        sys.stdout.flush()
+
+    def tahap(self, teks: str) -> None:
+        self.tahap_ke += 1
+        self.teks = teks
+        if not self.hidup:
+            self.hidup = True
+            threading.Thread(target=self._loop, daemon=True).start()
+
+    def selesai(self) -> None:
+        if self.hidup:
+            self.hidup = False
+            time.sleep(0.6)
+            self.teks = "selesai"
+            self.tahap_ke = TOTAL_TAHAP
+            self._tulis()
+            sys.stdout.write("\n")
+            sys.stdout.flush()
+
+
+progres = Progres()
+
+
 def ambil(jalur: str) -> list[dict[str, str]]:
+    progres.tahap(f"mengunduh {jalur} dari server")
     req = urllib.request.Request(f"{DASAR}/api/{jalur}", headers={"User-Agent": "sipeka-lab", "X-Sandi-Data": SANDI})
     with urllib.request.urlopen(req, timeout=120) as r:
         return list(csv.DictReader(io.StringIO(r.read().decode("utf-8"))))
@@ -157,6 +204,7 @@ def rumus_c2_gabung(r: int, cadangan: object) -> str:
 
 data = ambil("scan.csv")
 if not data:
+    progres.selesai()
     sys.exit("Database masih kosong: belum ada komputer yang dipindai.")
 apl, harian = ambil("scan_app.csv"), ambil("scan_harian.csv")
 hari_app = ambil("scan_app_harian.csv")
@@ -199,6 +247,7 @@ jp.cell(5, 1, data[0]["lab"])
 merah = PatternFill("solid", bgColor="F8B4B4")
 kuning = PatternFill("solid", bgColor="FDE9A9")
 
+progres.tahap("menyusun lembar Ringkasan PC")
 # ---- Ringkasan PC ----
 rs = wb.create_sheet("Ringkasan PC", 0)
 judul(rs, "Ringkasan Kondisi PC Laboratorium", f"Dibuat {datetime.now():%d %b %Y %H:%M} dari "
@@ -266,6 +315,7 @@ def kepala_biru(ws, baris: int, kolom0: int, judul_kolom: list[str]) -> None:
 KOMPUTER = sorted({d["nama_komputer"] for d in data})
 hari_app = [h for h in hari_app if aplikasi_pengguna(h["aplikasi"])]
 
+progres.tahap("menyusun data per jam")
 # ---- Per Jam (data mentah per jam per PC) ----
 pj = wb.create_sheet("Data Per Jam")
 judul(pj, "Pemakaian per Jam per PC",
@@ -282,6 +332,7 @@ if isi:
     pj.auto_filter.ref = f"A4:I{akhir_pj}"
     redup(pj, "I", 5, akhir_pj)
 
+progres.tahap("menyusun top aplikasi")
 # ---- Top Aplikasi ----
 ta = wb.create_sheet("Data Top App")
 judul(ta, "Aplikasi Teratas per PC (30 hari, pindai terbaru)",
@@ -308,6 +359,7 @@ if isi:
                                   DataBarRule(start_type="min", end_type="max", color=AKSEN))
     redup(ta, "H", 5, akhir_ta)
 
+progres.tahap("menyusun riwayat aplikasi")
 # ---- Riwayat Aplikasi (per hari per aplikasi) ----
 ra = wb.create_sheet("Data Riwayat App")
 judul(ra, "Riwayat Aplikasi per Hari (semua PC)",
@@ -332,6 +384,7 @@ if isi:
                                   DataBarRule(start_type="min", end_type="max", color=AKSEN))
     redup(ra, "J", 5, akhir_ra)
 
+progres.tahap("menyusun riwayat harian")
 # ---- Riwayat Harian (per PC per hari, terbaru di atas) ----
 rh = wb.create_sheet("Data Riwayat Harian")
 judul(rh, "Riwayat Pemakaian Harian per PC",
@@ -367,6 +420,7 @@ for i, tg in enumerate(tanggal_semua, 1):
     dfr.cell(i, 2, tg)
 dfr.sheet_state = "hidden"
 
+progres.tahap("menyusun halaman Detail PC")
 # ---- Detail PC: pilih PC dan tanggal ----
 dp = wb.create_sheet("Detail PC", 2)
 judul(dp, "Detail per PC", "Pilih PC dan tanggal di kotak kuning; semua tabel dan grafik menyesuaikan.", 14)
@@ -473,6 +527,7 @@ for judul_g, kol_a, kol_b, baris_a, baris_b, jangkar in (
     dp.add_chart(g, jangkar)
 
 
+progres.tahap("menyusun tampilan per PC")
 # ---- Tampilan per PC: tiap tab punya pilihan PC (dan tanggal) ----
 def tampilan(nama, judul_t, sub, kepala_k, lebar, jml, sumber, akhir_s, kol_kunci, kolom, kunci, pakai_tgl):
     v = wb.create_sheet(nama, 2)
@@ -533,11 +588,13 @@ tampilan("Per Jam", "Pemakaian per Jam", "Pilih PC dan tanggal di kotak kuning."
 for _n in ("Data Per Jam", "Data Top App", "Data Riwayat App", "Data Riwayat Harian"):
     wb[_n].sheet_state = "hidden"
 
+progres.tahap("menyusun hasil pindai lengkap")
 # ---- Hasil lengkap ----
 mentah = wb.create_sheet("Hasil Pindai Lengkap")
 tabel(mentah, 1, list(data[0]), [list(d.values()) for d in data], [18] * len(data[0]))
 mentah.freeze_panes = "C2"
 
+progres.tahap("menyusun dashboard dan grafik")
 # ---- Dashboard ----
 db = wb.create_sheet("Dashboard", 0)
 judul(db, "Dashboard SiPeKa Lab",
@@ -619,7 +676,9 @@ for sh in (db, rs, ta, rh):
     sh.sheet_properties.pageSetUpPr.fitToPage = True
 wb.active = 0
 keluar = uas / f"Data_Lab_{datetime.now():%d%b_%H%M}.xlsx"
+progres.tahap("menyimpan berkas (tahap terlama, jangan ditutup)")
 wb.save(keluar)
+progres.selesai()
 print(f"{len(data)} komputer, {len(hari_app)} baris aplikasi-per-hari, {len(harian)} baris harian"
       f" -> {keluar}")
 print("C2: dari Jadwal Praktikum bila diisi, jika tidak dari pemakaian harian. Semua usulan: konfirmasi laboran.")
