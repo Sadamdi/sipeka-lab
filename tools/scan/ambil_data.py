@@ -4,10 +4,12 @@ Pakai: python tools/scan/ambil_data.py <folder_UAS>
 Isi: Dashboard, Ringkasan PC, Data Unit (formulir), Top Aplikasi, Riwayat Harian, Hasil Pindai Lengkap.
 """
 import csv
+import getpass
 import io
 import os
 import re
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime
@@ -21,16 +23,31 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
 ROOT = Path(__file__).resolve().parents[2]
-baris_env = (ROOT / "backend" / ".env").read_text().splitlines()
-env = dict(x.split("=", 1) for x in baris_env if "=" in x)
 DASAR = os.environ.get("SIPEKA_URL", "https://sipeka-lab.vercel.app")
 GELAP, AKSEN, MUDA, ABU = "1F3A5F", "2F80ED", "EAF2FF", "F5F7FA"
 TIPIS = Border(*[Side(style="thin", color="D0D7E2")] * 4)
 
 
+def minta_sandi() -> str:
+    """Tanya sandi unduh data (tidak ditampilkan saat diketik). Sandi diperiksa server."""
+    for sisa in (3, 2, 1):
+        sandi = getpass.getpass("Masukkan sandi unduh data SiPeKa Lab: ").strip()
+        req = urllib.request.Request(f"{DASAR}/api/scan.csv", headers={"User-Agent": "sipeka-lab", "X-Sandi-Data": sandi})
+        try:
+            urllib.request.urlopen(req, timeout=120).close()
+            return sandi
+        except urllib.error.HTTPError as e:
+            if e.code != 401:
+                raise
+            print(f"Sandi salah. Sisa percobaan: {sisa - 1}")
+    sys.exit("Gagal: sandi salah 3 kali. Data tidak diunduh.")
+
+
+SANDI = minta_sandi()
+
+
 def ambil(jalur: str) -> list[dict[str, str]]:
-    url = f"{DASAR}/api/{jalur}?" + urllib.parse.urlencode({"token": env["ADMIN_TOKEN"]})
-    req = urllib.request.Request(url, headers={"User-Agent": "sipeka-lab"})
+    req = urllib.request.Request(f"{DASAR}/api/{jalur}", headers={"User-Agent": "sipeka-lab", "X-Sandi-Data": SANDI})
     with urllib.request.urlopen(req, timeout=120) as r:
         return list(csv.DictReader(io.StringIO(r.read().decode("utf-8"))))
 

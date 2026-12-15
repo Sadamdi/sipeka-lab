@@ -22,6 +22,11 @@ def _cek(diberikan: str, benar: str) -> None:
         raise HTTPException(401, "token salah")
 
 
+def _sandi_unduh(request: Request, token: str) -> str:
+    """Sandi unduh data: dari header X-Sandi-Data (utama) atau parameter token (lama)."""
+    return request.headers.get("x-sandi-data", "") or token
+
+
 def _aman(v: object) -> str:
     """Cegah sel CSV dibaca Excel sebagai rumus."""
     s = str(v)
@@ -154,8 +159,8 @@ async def terima(request: Request, db: Session = Depends(get_db)) -> dict:
 
 
 @router.get("/scan.csv", response_class=PlainTextResponse)
-def unduh(token: str, db: Session = Depends(get_db)) -> str:
-    _cek(token, get_settings().admin_token)
+def unduh(request: Request, db: Session = Depends(get_db), token: str = "") -> str:
+    _cek(_sandi_unduh(request, token), get_settings().admin_token)
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(["id_perangkat", "waktu_utc", *FIELDS, *KOLOM])
@@ -176,8 +181,8 @@ def _csv(kolom: list[str], baris: list[list[object]]) -> str:
 
 
 @router.get("/scan_app.csv", response_class=PlainTextResponse)
-def unduh_app(token: str, db: Session = Depends(get_db)) -> str:
-    _cek(token, get_settings().admin_token)
+def unduh_app(request: Request, db: Session = Depends(get_db), token: str = "") -> str:
+    _cek(_sandi_unduh(request, token), get_settings().admin_token)
     q = select(ScanPerangkat.id, ScanPerangkat.nama_komputer,
                ScanPerangkat.lab, ScanApp.nama, ScanApp.jam_aktif,
                ScanApp.cpu_giga_siklus, ScanApp.baca_mb, ScanApp.tulis_mb).join(
@@ -189,8 +194,8 @@ def unduh_app(token: str, db: Session = Depends(get_db)) -> str:
 
 
 @router.get("/scan_harian.csv", response_class=PlainTextResponse)
-def unduh_harian(token: str, db: Session = Depends(get_db)) -> str:
-    _cek(token, get_settings().admin_token)
+def unduh_harian(request: Request, db: Session = Depends(get_db), token: str = "") -> str:
+    _cek(_sandi_unduh(request, token), get_settings().admin_token)
     q = select(ScanPerangkat.id, ScanPerangkat.nama_komputer,
                ScanPerangkat.lab, ScanHarian.tanggal,
                ScanHarian.cpu_giga_siklus, ScanHarian.baca_mb, ScanHarian.tulis_mb,
@@ -203,8 +208,8 @@ def unduh_harian(token: str, db: Session = Depends(get_db)) -> str:
 
 
 @router.get("/scan_app_harian.csv", response_class=PlainTextResponse)
-def unduh_app_harian(token: str, db: Session = Depends(get_db)) -> str:
-    _cek(token, get_settings().admin_token)
+def unduh_app_harian(request: Request, db: Session = Depends(get_db), token: str = "") -> str:
+    _cek(_sandi_unduh(request, token), get_settings().admin_token)
     q = select(ScanPerangkat.id, ScanPerangkat.nama_komputer,
                ScanPerangkat.lab, ScanAppHarian.tanggal,
                ScanAppHarian.nama, ScanAppHarian.jam_aktif, ScanAppHarian.cpu_giga_siklus,
@@ -217,8 +222,8 @@ def unduh_app_harian(token: str, db: Session = Depends(get_db)) -> str:
 
 
 @router.get("/scan_jam.csv", response_class=PlainTextResponse)
-def unduh_jam(token: str, db: Session = Depends(get_db)) -> str:
-    _cek(token, get_settings().admin_token)
+def unduh_jam(request: Request, db: Session = Depends(get_db), token: str = "") -> str:
+    _cek(_sandi_unduh(request, token), get_settings().admin_token)
     q = select(ScanPerangkat.id, ScanPerangkat.nama_komputer, ScanPerangkat.lab, ScanJam.jam,
                ScanJam.cpu_giga_siklus, ScanJam.baca_mb, ScanJam.tulis_mb, ScanJam.jaringan_mb,
                ScanJam.aplikasi_teratas).join(

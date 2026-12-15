@@ -80,3 +80,11 @@ def test_riwayat_per_jam_menumpuk(monkeypatch):
     c.post("/api/scan", data={**d, "srum_per_jam": j2})
     teks = c.get("/api/scan_jam.csv", params={"token": "baca"}).text
     assert teks.count(nama) == 3 and "chrome.exe 50 mnt" in teks and "vlc.exe 40 mnt" in teks
+
+
+def test_unduh_pakai_header_sandi(monkeypatch):
+    monkeypatch.setattr(get_settings(), "admin_token", "baca")
+    c = TestClient(app)
+    assert c.get("/api/scan.csv").status_code in (401, 422)
+    assert c.get("/api/scan.csv", headers={"X-Sandi-Data": "salah"}).status_code == 401
+    assert c.get("/api/scan.csv", headers={"X-Sandi-Data": "baca"}).status_code == 200
